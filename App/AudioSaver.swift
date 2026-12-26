@@ -1,0 +1,138 @@
+import AVFoundation
+import MP3BoxCore
+import UIKit
+import YouTubeKit
+
+struct VideoInfo {
+    var title: String
+    var artist: String
+}
+
+/// 유튜브 소리를 찾아 받고, 아이폰에서 재생되는 M4A로 정리한다.
+enum AudioSaver {
+    typealias Log = @Sendable (String) async -> Void
+
+    static var folder: URL { URL.documentsDirectory }
+
+    // MARK: 찾기
+
+    static func info(id: String) async throws -> VideoInfo {
+        struct Answer: Decodable { let title: String; let author_name: String }
+        var c = URLComponents(string: "https://www.youtube.com/oembed")!
+        c.queryItems = [.init(name: "url", value: "https://www.youtube.com/watch?v=\(id)"), .init(name: "format", value: "json")]
+        let (data, response) = try await URLSession.shared.data(from: c.url!)
+        try check(response)
+        let a = try JSONDecoder().decode(Answer.self, from: data)
+        return VideoInfo(title: a.title, artist: a.author_name)
+    }
+
+    static func findAudio(id: String, log: Log) async throws -> YouTubeKit.Stream {
+        // 라이브러리 제작자의 서버는 쓰지 않고 아이폰 안에서만 찾는다.
+        let streams = try await YouTube(videoID: id, methods: [.local]).streams
+        let audio = streams.filterAudioOnly()
+        await log("찾은 형식: " + streams.map { "\($0.itag.itag)(\($0.fileExtension.rawValue))" }.joined(separator: " "))
+        guard let best = audio.filter({ $0.fileExtension == .m4a && $0.isNativelyPlayable }).highestAudioBitrateStream() else {
+            throw SaveError.noAudio
+        }
+        await log("고른 형식: \(best.itag.itag), \((best.averageBitrate ?? best.bitrate ?? 0) / 1000)kbps")
+        return best
+    }
+
+    // MARK: 받기
+
+    /// 이어서 요청해 임시 파일에 쌓는다. 주소에는 접속 정보가 들어 있어 기록에 남기지 않는다.
+    static func download(_ url: URL, progress: @Sendable (Double) async -> Void) async throws -> URL {
+        let file = URL.temporaryDirectory.appending(path: UUID().uuidString + ".m4a")
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        do {
+            let out = try FileHandle(forWritingTo: file)
+            defer { try? out.close() }
+            var got = 0
+            var total: Int?
+            repeat {
+                try Task.checkCancellation()
+                var request = URLRequest(url: url, timeoutInterval: 30)
+                request.setValue(Transfer.rangeHeader(from: got), forHTTPHeaderField: "Range")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let http = try check(response)
+                // 나눠 받기를 지원하지 않으면 처음에 전체가 온다.
+                let whole = http.statusCode == 200
+                if whole && got > 0 { throw SaveError.incomplete(got: got, expected: total ?? 0) }
+                total = whole ? data.count : Transfer.total(contentRange: http.value(forHTTPHeaderField: "Content-Range"))
+                guard let total, !data.isEmpty else { throw SaveError.incomplete(got: got, expected: total ?? 0) }
+                try out.write(contentsOf: data)
+                got += data.count
+                await progress(min(1, Double(got) / Double(total)))
+            } while got < total ?? 0
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+
+    // MARK: 정리
+
+    /// 유튜브의 M4A는 조각난 형식이라 길이가 잘못 읽힐 수 있다. 음질 변화 없이 보통 M4A로 다시 담고 제목과 커버를 넣는다.
+    static func finish(_ raw: URL, info: VideoInfo, cover: Data?, duration: Double?, to target: URL) async throws -> Double {
+        let asset = AVURLAsset(url: raw)
+        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty,
+              let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else { throw SaveError.notPlayable }
+        let read = try await asset.load(.duration)
+        if let duration {
+            export.timeRange = CMTimeRange(start: .zero, duration: min(read, CMTime(seconds: duration, preferredTimescale: 44100)))
+        }
+        export.metadata = metadata(info, cover)
+        let temp = URL.temporaryDirectory.appending(path: UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try await export.export(to: temp, as: .m4a)
+
+        let result = AVURLAsset(url: temp)
+        guard try await result.load(.isPlayable) else { throw SaveError.notPlayable }
+        let seconds = try await result.load(.duration).seconds
+        guard seconds > 0 else { throw SaveError.notPlayable }
+        if FileManager.default.fileExists(atPath: target.path) {
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: temp)
+        } else {
+            try FileManager.default.moveItem(at: temp, to: target)
+        }
+        return seconds
+    }
+
+    private static func metadata(_ info: VideoInfo, _ cover: Data?) -> [AVMetadataItem] {
+        func item(_ id: AVMetadataIdentifier, _ value: any NSCopying & NSObjectProtocol) -> AVMutableMetadataItem {
+            let m = AVMutableMetadataItem()
+            m.identifier = id
+            m.value = value
+            m.extendedLanguageTag = "und"
+            return m
+        }
+        var items = [item(.commonIdentifierTitle, info.title as NSString), item(.commonIdentifierArtist, info.artist as NSString)]
+        if let cover {
+            let art = item(.commonIdentifierArtwork, cover as NSData)
+            art.dataType = kCMMetadataBaseDataType_JPEG as String
+            items.append(art)
+        }
+        return items
+    }
+
+    /// 영상 그림의 가운데를 정사각형으로 자른다. 없으면 nil이고 저장은 계속한다.
+    static func cover(id: String) async -> Data? {
+        for name in ["maxresdefault", "mqdefault"] {
+            guard let url = URL(string: "https://i.ytimg.com/vi/\(id)/\(name).jpg"),
+                  let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data)?.cgImage else { continue }
+            let side = min(image.width, image.height)
+            let square = CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)
+            if let cut = image.cropping(to: square) { return UIImage(cgImage: cut).jpegData(compressionQuality: 0.9) }
+        }
+        return nil
+    }
+
+    @discardableResult
+    private static func check(_ response: URLResponse) throws -> HTTPURLResponse {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 || http.statusCode == 206 else { throw SaveError.http(http.statusCode) }
+        return http
+    }
+}

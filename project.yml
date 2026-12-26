@@ -1,0 +1,59 @@
+name: MP3Box
+options:
+  bundleIdPrefix: com.mp3box
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  MP3BoxCore:
+    path: Core
+  YouTubeKit:
+    url: https://github.com/alexeichhorn/YouTubeKit
+    # 0.4.12 이후 유튜브 변경에 맞춘 수정까지 들어간 시점(2026-12-22)
+    revision: 90a6270e62b6db94340e7bd4b09d1280e6ea8073
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  MP3Box:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: MP3BoxCore
+      - package: YouTubeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mp3box.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: MP3 박스
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ko
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # 저장한 파일을 파일 앱에서도 볼 수 있게 한다.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+  MP3BoxTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: MP3Box
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MP3Box:
+    build:
+      targets:
+        MP3Box: all
+    test:
+      targets: [MP3BoxTests]

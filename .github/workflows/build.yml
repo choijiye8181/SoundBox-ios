@@ -1,0 +1,83 @@
+name: 아이폰 앱 빌드
+# 비공개 저장소는 macOS 사용 시간이 10배로 계산되므로 필요할 때만 직접 실행한다.
+on:
+  workflow_dispatch:
+    inputs:
+      simulator:
+        description: 시뮬레이터 시험과 화면 찍기도 하기
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.1-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path Core
+  build:
+    needs: core
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: 서명 없이 빌드
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build -project MP3Box.xcodeproj -scheme MP3Box \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            | tee build.log | grep -E 'error:|warning:|BUILD' || { tail -60 build.log; exit 1; }
+      - name: IPA 만들기
+        run: |
+          APP=build/Build/Products/Release-iphoneos/MP3Box.app
+          # 임시 서명을 넣어 두면 Sideloadly가 서명을 덮어쓸 자리가 확실히 생긴다.
+          codesign -f -s - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry MP3Box.ipa Payload
+          plutil -p Payload/MP3Box.app/Info.plist
+          # 소리 주소를 푸는 스크립트가 빠지면 저장이 되지 않는다.
+          unzip -l MP3Box.ipa | tee list.txt
+          grep -q yt_ejs_helper.js list.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MP3Box-ipa
+          path: MP3Box.ipa
+          if-no-files-found: error
+  simulator:
+    if: inputs.simulator
+    needs: core
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: 시험
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          print([x['udid'] for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][0])")
+          echo "ID=$ID" >> "$GITHUB_ENV"
+          xcodebuild test -project MP3Box.xcodeproj -scheme MP3Box -destination "id=$ID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            | tee test.log | grep -E 'error:|Test Case|TEST' || { tail -60 test.log; exit 1; }
+      - name: 화면 찍기
+        run: |
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/MP3Box.app
+          xcrun simctl launch "$ID" com.mp3box.app -AppleLanguages '(ko)' -AppleLocale ko_KR
+          sleep 6
+          xcrun simctl io "$ID" screenshot screen.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen
+          path: screen.png
