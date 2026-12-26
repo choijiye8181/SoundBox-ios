@@ -1,6 +1,6 @@
 import AVFoundation
 import XCTest
-@testable import MP3Box
+@testable import SoundBox
 
 /// 유튜브와 같은 조각난 M4A를 넣어, 정리한 파일이 제대로 재생되는지 본다.
 final class AudioSaverTests: XCTestCase {

@@ -1,5 +1,5 @@
 import XCTest
-@testable import MP3BoxCore
+@testable import SoundBoxCore
 
 final class CoreTests: XCTestCase {
     let id = "AbC_123-xyZ"

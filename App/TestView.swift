@@ -1,4 +1,4 @@
-import MP3BoxCore
+import SoundBoxCore
 import SwiftUI
 
 extension Color {

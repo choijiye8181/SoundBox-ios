@@ -1,12 +1,12 @@
-# MP3 박스 (아이폰)
+# SoundBox (아이폰)
 
 혼자 쓰는 음악 앱. 지금은 유튜브 소리를 아이폰에 저장하고 재생할 수 있는지만 확인하는 **시험 앱**이다.
 
 ## 설치 (윈도우)
 
 1. GitHub의 **Actions** → **아이폰 앱 빌드** → **Run workflow**를 누른다.
-2. 끝나면 그 빌드 아래 **Artifacts**에서 `MP3Box-ipa`를 받아 압축을 푼다.
-3. `MP3Box.ipa`를 Sideloadly에 끌어다 놓고 설치한다.
+2. 끝나면 그 빌드 아래 **Artifacts**에서 `SoundBox-ipa`를 받아 압축을 푼다.
+3. `SoundBox.ipa`를 Sideloadly에 끌어다 놓고 설치한다.
 4. 처음이면 아이폰에서 개발자 모드를 켜고, 설정 → 일반 → VPN 및 기기 관리에서 앱을 신뢰한다.
 
 ## 확인할 것

@@ -1,10 +1,10 @@
-name: MP3Box
+name: SoundBox
 options:
-  bundleIdPrefix: com.mp3box
+  bundleIdPrefix: com.soundbox
   deploymentTarget:
     iOS: "18.0"
 packages:
-  MP3BoxCore:
+  SoundBoxCore:
     path: Core
   YouTubeKit:
     url: https://github.com/alexeichhorn/YouTubeKit
@@ -17,21 +17,21 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
-  MP3Box:
+  SoundBox:
     type: application
     platform: iOS
     sources: [App]
     dependencies:
-      - package: MP3BoxCore
+      - package: SoundBoxCore
       - package: YouTubeKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mp3box.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.soundbox.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: MP3 박스
+        CFBundleDisplayName: SoundBox
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ko
@@ -41,19 +41,19 @@ targets:
         # 저장한 파일을 파일 앱에서도 볼 수 있게 한다.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-  MP3BoxTests:
+  SoundBoxTests:
     type: bundle.unit-test
     platform: iOS
     sources: [Tests]
     dependencies:
-      - target: MP3Box
+      - target: SoundBox
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  MP3Box:
+  SoundBox:
     build:
       targets:
-        MP3Box: all
+        SoundBox: all
     test:
-      targets: [MP3BoxTests]
+      targets: [SoundBoxTests]

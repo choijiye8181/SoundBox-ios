@@ -1,5 +1,5 @@
 import AVFoundation
-import MP3BoxCore
+import SoundBoxCore
 import UIKit
 import YouTubeKit
 
