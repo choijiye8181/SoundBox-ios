@@ -46,6 +46,8 @@ final class SaveModel: ObservableObject {
         do { found = try await AudioSaver.info(id: id) } catch { note("제목을 읽지 못함: \(detail(error))") }
         info = found
         let stream = try await AudioSaver.findAudio(id: id) { [weak self] in await self?.note($0) }
+        // 유튜브가 주소를 열어 주는 시각 전에 요청하면 그 주소는 계속 403으로 거부될 수 있다.
+        try await stream.waitUntilAvailable()
 
         stage = 1
         while case let left = stream.availableAt.timeIntervalSinceNow, left > 0 {
