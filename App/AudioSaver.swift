@@ -30,12 +30,17 @@ enum AudioSaver {
         // 라이브러리 제작자의 서버는 쓰지 않고 아이폰 안에서만 찾는다.
         let streams = try await YouTube(videoID: id, methods: [.local]).streams
         let audio = streams.filterAudioOnly()
-        await log("찾은 형식: " + streams.map { "\($0.itag.itag)(\($0.fileExtension.rawValue))" }.joined(separator: " "))
+        await log("찾은 형식: " + streams.map { "\(number($0))(\($0.fileExtension.rawValue))" }.joined(separator: " "))
         guard let best = audio.filter({ $0.fileExtension == .m4a && $0.isNativelyPlayable }).highestAudioBitrateStream() else {
             throw SaveError.noAudio
         }
-        await log("고른 형식: \(best.itag.itag), \((best.averageBitrate ?? best.bitrate ?? 0) / 1000)kbps")
+        await log("고른 형식: \(number(best)), \((best.averageBitrate ?? best.bitrate ?? 0) / 1000)kbps")
         return best
+    }
+
+    /// 기록에 남길 유튜브 형식 번호. 주소에서 이 값만 꺼낸다.
+    private static func number(_ stream: YouTubeKit.Stream) -> String {
+        URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "itag" }?.value ?? "?"
     }
 
     // MARK: 받기
