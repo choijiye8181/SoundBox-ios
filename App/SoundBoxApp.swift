@@ -7,7 +7,7 @@ struct SoundBoxApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView().modifier(DemoLook())
                 .environment(model.settings).environment(model.library).environment(model.player)
                 .environment(model.downloads).environment(model.browser).environment(model.nav).environment(model)
                 .task { await model.begin() }

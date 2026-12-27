@@ -18,6 +18,8 @@ enum Captions {
     ]
 
     private struct Answer: Decodable {
+        struct Status: Decodable { let status: String? }
+        let playabilityStatus: Status?
         struct Captions: Decodable { let playerCaptionsTracklistRenderer: CaptionList? }
         let captions: Captions?
     }
@@ -32,7 +34,10 @@ enum Captions {
         var problem: Error?
         for c in clients {
             do {
-                guard let item = try await list(id, c, visitor)?.best else { continue }
+                let answer = try await ask(id, c, visitor)
+                guard let item = answer.captions?.playerCaptionsTracklistRenderer?.best else {
+                    await log("자막 없음: \(c.name) \(answer.playabilityStatus?.status ?? "?")"); continue
+                }
                 await log("자막: \(item.languageCode)\(item.auto ? " 자동" : ""), \(c.name)")
                 guard var url = URLComponents(string: item.baseUrl.hasPrefix("/") ? "https://www.youtube.com" + item.baseUrl : item.baseUrl) else { continue }
                 url.queryItems = (url.queryItems ?? []).filter { $0.name != "fmt" } + [.init(name: "fmt", value: "json3")]
@@ -52,7 +57,7 @@ enum Captions {
         return nil
     }
 
-    private static func list(_ id: String, _ c: Client, _ visitor: String?) async throws -> CaptionList? {
+    private static func ask(_ id: String, _ c: Client, _ visitor: String?) async throws -> Answer {
         var r = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!, timeoutInterval: 20)
         var client: [String: Any] = ["clientName": c.name, "clientVersion": c.version, "hl": "ko", "gl": "KR"]
         client.merge(c.extra) { $1 }
@@ -66,7 +71,7 @@ enum Captions {
         let (data, response) = try await URLSession.shared.data(for: r)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else { throw SaveError.http(code) }
-        return try JSONDecoder().decode(Answer.self, from: data).captions?.playerCaptionsTracklistRenderer
+        return try JSONDecoder().decode(Answer.self, from: data)
     }
 }
 

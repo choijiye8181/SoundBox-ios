@@ -10,6 +10,17 @@ struct FrameWatchView: View {
     }
 }
 
+/// 화면 시험에서 어두운 화면을 켠다. 평소에는 폰의 설정을 따른다.
+struct DemoLook: ViewModifier {
+    func body(content: Content) -> some View {
+        #if DEBUG
+        content.preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil)
+        #else
+        content
+        #endif
+    }
+}
+
 #if DEBUG
 import AVFoundation
 

@@ -245,6 +245,7 @@ struct TrackRow<Trailing: View>: View {
                 Text(track.title).font(.ui(16, now ? .bold : .medium)).foregroundStyle(now ? Color.accent : .ink).lineLimit(1)
                 Text(track.detail).font(.ui(13)).foregroundStyle(Color.sub).lineLimit(1)
             }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             trailing
         }

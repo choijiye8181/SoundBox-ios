@@ -280,7 +280,7 @@ struct ListScreen: View {
         let on = nav.picked?.contains(t.id)
         HStack(spacing: 10) {
             if let on {
-                Image(systemName: on ? "checkmark.square.fill" : "square").font(.ui(23)).foregroundStyle(on ? Color.accent : .sub).frame(width: 30)
+                Image(systemName: on ? "checkmark.square.fill" : "square").font(.ui(23)).foregroundStyle(on ? Color.accent : .sub).frame(width: 30).accessibilityHidden(true)
             }
             TrackRow(track: t, now: player.queue.current == t.id) {
                 if on == nil {

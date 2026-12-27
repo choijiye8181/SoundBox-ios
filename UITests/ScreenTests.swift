@@ -7,7 +7,6 @@ final class ScreenTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
         try? FileManager.default.createDirectory(atPath: "/tmp/shots", withIntermediateDirectories: true)
     }
 
@@ -36,11 +35,11 @@ final class ScreenTests: XCTestCase {
         button("검색과 정렬").tap(); Thread.sleep(forTimeInterval: 1); shot("04-search")
         button("검색 닫기").tap()
         button("플레이리스트 더보기").tap(); button("여러 곡 선택").tap(); Thread.sleep(forTimeInterval: 0.6)
-        app.staticTexts["늦은 버스"].firstMatch.tap(); app.staticTexts["파도 소리만"].firstMatch.tap()
+        button("늦은 버스, ").tap(); button("파도 소리만, ").tap()
         XCTAssertTrue(app.staticTexts["2곡 선택"].exists)
         shot("05-select")
         button("완료").tap()
-        app.staticTexts["옥상의 여름"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1)
+        button("옥상의 여름, ").tap(); Thread.sleep(forTimeInterval: 1)
         app.buttons["circle"].tap()
         XCTAssertTrue(app.buttons["open-player"].waitForExistence(timeout: 3), "원을 누르면 재생 바가 나와야 한다")
         shot("06-bar")
@@ -79,19 +78,17 @@ final class ScreenTests: XCTestCase {
     }
 
     func testDark() {
-        XCUIDevice.shared.appearance = .dark
-        start()
+        start("-dark")
         shot("20-dark-library")
-        app.staticTexts["달리기 좋은 밤"].firstMatch.tap(); app.buttons["circle"].tap(); shot("21-dark-bar")
+        button("달리기 좋은 밤, ").tap(); app.buttons["circle"].tap(); shot("21-dark-bar")
         app.buttons["open-player"].tap(); Thread.sleep(forTimeInterval: 1); shot("22-dark-player")
         button("작게 보기").tap(); Thread.sleep(forTimeInterval: 0.6)
         tab("settings"); shot("23-dark-settings")
-        XCUIDevice.shared.appearance = .light
     }
 
     func testWide() {
         start()
-        app.staticTexts["옥상의 여름"].firstMatch.tap()
+        button("옥상의 여름, ").tap()
         XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
         shot("30-wide-library")
         button("운동할 때").tap(); shot("31-wide-list")
@@ -114,13 +111,13 @@ final class ScreenTests: XCTestCase {
         start()
         button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
         XCTAssertTrue(app.staticTexts["7곡 · 7분"].exists)
-        app.staticTexts["달리기 좋은 밤"].firstMatch.swipeLeft(); shot("40-swipe")
+        button("달리기 좋은 밤, ").swipeLeft(); shot("40-swipe")
         button("빼기").tap()
         XCTAssertTrue(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3))
         shot("41-undo")
         button("되돌리기").tap()
         XCTAssertTrue(app.staticTexts["7곡 · 7분"].waitForExistence(timeout: 3))
-        app.staticTexts["달리기 좋은 밤"].firstMatch.swipeLeft(); button("옮기기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("42-move")
+        button("달리기 좋은 밤, ").swipeLeft(); button("옮기기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("42-move")
         button("잠들기 전").tap()
         XCTAssertTrue(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3))
         // 왼쪽 끝에서 밀어 보관함으로
@@ -151,7 +148,7 @@ final class ScreenTests: XCTestCase {
             print("MENU \(name): \(app.buttons["frames"].label)")
             app.buttons["frames"].tap()
         }
-        app.staticTexts["옥상의 여름"].firstMatch.tap()
+        button("옥상의 여름, ").tap()
         // 유튜브를 처음 불러오는 때는 따로 잰다.
         app.buttons["frames"].tap()
         tab("browse"); Thread.sleep(forTimeInterval: 10); at("browse", "처음 열기"); report("유튜브 처음 열기")
