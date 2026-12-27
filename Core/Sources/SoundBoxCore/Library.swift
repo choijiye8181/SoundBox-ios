@@ -10,12 +10,15 @@ public struct Track: Codable, Identifiable, Equatable, Sendable {
     /// 사용자가 제목을 고쳤을 때만 채워진다.
     public var origTitle: String?
     public var origArtist: String?
+    /// 동영상도 받아 둔 곡이면 true. 예전 보관함 파일에는 없는 값이라 비어 있을 수 있다.
+    public var video: Bool?
 
-    public init(id: String, title: String, artist: String, file: String, duration: Int) {
-        self.id = id; self.title = title; self.artist = artist; self.file = file; self.duration = duration
+    public init(id: String, title: String, artist: String, file: String, duration: Int, video: Bool? = nil) {
+        self.id = id; self.title = title; self.artist = artist; self.file = file; self.duration = duration; self.video = video
     }
 
     public var edited: Bool { origTitle != nil }
+    public var hasVideo: Bool { video == true }
     public var isLocal: Bool { id.hasPrefix("local-") }
 
     public mutating func rename(_ newTitle: String, _ newArtist: String) {

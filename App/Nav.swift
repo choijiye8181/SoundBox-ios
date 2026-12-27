@@ -7,7 +7,7 @@ struct Video: Hashable { let id: String; let title: String }
 enum Sheet: Identifiable, Hashable {
     case add, saveTarget, saveVideo(Video), longPress(Video), listMenu(String), track(String, list: String?)
     case pick(Set<String>, from: String?, move: Bool), bulkSound(String), sleep, sleepDefault, sound
-    case lyrics(String), lyricsFind(String), lyricsEdit(String), queue, edit(String), addSongs(String), licenses
+    case song(String), lyrics(String), lyricsFind(String), lyricsEdit(String), queue, edit(String), addSongs(String), licenses
     var id: Self { self }
 }
 
@@ -21,6 +21,8 @@ final class Nav {
     var playerOpen = false
     /// 재생 화면을 쓸어내린 거리
     var pull: CGFloat = 0
+    /// 원을 쓸어 올려 재생 화면을 꺼내는 중인 거리
+    var rise: CGFloat = 0
     /// 여러 곡 선택. nil이면 선택 중이 아니다.
     var picked: Set<String>?
     var searching = false
@@ -59,7 +61,7 @@ final class Nav {
     func pickFiles(to list: String?) { after { [self] in importTo = list; importing = true } }
 
     func show(player: Bool) {
-        withAnimation(.spring(duration: 0.38, bounce: 0.08)) { playerOpen = player; if player { barOpen = false; pull = 0 } }
+        withAnimation(.spring(duration: 0.38, bounce: 0.08)) { playerOpen = player; if player { barOpen = false; pull = 0 }; rise = 0 }
     }
     func toggleBar() { withAnimation(.spring(duration: 0.3, bounce: 0.1)) { barOpen.toggle() } }
     func closeBar() { if barOpen { withAnimation(.easeOut(duration: 0.2)) { barOpen = false } } }

@@ -15,7 +15,11 @@ final class LiveTests: XCTestCase {
 
     func testAudio() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
-        do { print("LIVE 소리 \(try await AudioSaver.findAudio(id: id) { print("LIVE \($0)") }.averageBitrate ?? 0)") }
+        do {
+            let all = try await AudioSaver.streams(id: id) { print("LIVE \($0)") }
+            _ = try await AudioSaver.audio(in: all) { print("LIVE \($0)") }
+            _ = try await AudioSaver.video(in: all) { print("LIVE \($0)") }
+        }
         catch { print("LIVE 소리 실패 \(Downloads.detail(error))") }
     }
 

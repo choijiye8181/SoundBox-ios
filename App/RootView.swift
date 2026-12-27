@@ -26,15 +26,22 @@ struct RootView: View {
                         .accessibilityHidden(nav.playerOpen)
                 }
                 Dock(wide: wide).accessibilityHidden(nav.playerOpen)
-                if nav.playerOpen {
+                if nav.playerOpen || nav.rise > 0 {
                     let whole = CGSize(width: g.size.width + inset.leading + inset.trailing, height: g.size.height + inset.top + inset.bottom)
                     // 원이 있는 자리로 작아지며 들어간다.
                     let to = wide ? UnitPoint(x: (inset.leading + 44) / whole.width, y: 0.14) : UnitPoint(x: 47 / whole.width, y: (whole.height - 60) / whole.height)
-                    let p = min(1, nav.pull / 420)
+                    let p = min(1, nav.pull / 420), out = !nav.playerOpen
+                    let scale = out ? 0.18 + 0.82 * min(1, nav.rise / (wide ? 300 : 480)) : 1 - 0.55 * p
+                    let loose = out || p > 0
                     PlayerScreen(wide: wide)
-                        .background(Color.deep.clipShape(RoundedRectangle(cornerRadius: p > 0 ? 40 : 0)).ignoresSafeArea())
-                        .scaleEffect(1 - 0.55 * p, anchor: to)
-                        .shadow(color: .black.opacity(p > 0 ? 0.35 : 0), radius: 24, y: 8)
+                        .background {
+                            RoundedRectangle(cornerRadius: loose ? 40 : 0).fill(Color.page)
+                                .stroke(Color.line, lineWidth: loose ? 1.5 : 0)
+                                .shadow(color: .black.opacity(loose ? 0.35 : 0), radius: 24, y: 8)
+                                .ignoresSafeArea()
+                        }
+                        .scaleEffect(scale, anchor: to)
+                        .allowsHitTesting(!out).accessibilityHidden(out)
                         .transition(.scale(scale: 0.08, anchor: to).combined(with: .opacity))
                         .zIndex(2)
                 }

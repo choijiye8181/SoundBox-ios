@@ -8,6 +8,8 @@ final class ScreenTests: XCTestCase {
         continueAfterFailure = true
         XCUIDevice.shared.orientation = .portrait
         try? FileManager.default.createDirectory(atPath: "/tmp/shots", withIntermediateDirectories: true)
+        // 앱이 동영상으로 저장한 곡처럼 쓸 영상
+        if let u = Bundle(for: Self.self).url(forResource: "film", withExtension: "mp4") { try? FileManager.default.copyItem(at: u, to: URL(filePath: "/tmp/shots/film.mp4")) }
     }
 
     private func start(_ more: String...) {
@@ -68,23 +70,86 @@ final class ScreenTests: XCTestCase {
         need(app.buttons["play"].exists, "있어야 할 것이 없다")
         button("재생 순서").tap(); shot("08-queue"); close()
         button("취침 타이머").tap(); shot("09-sleep"); button("타이머 시작").tap(); Thread.sleep(forTimeInterval: 1)
-        need(button("29:5").exists || button("30:0").exists, "남은 시간이 보여야 한다")
+        need(button("취침 타이머, 30분 남음").waitForExistence(timeout: 3), "남은 시간이 보여야 한다")
         button("소리 맞추기").tap(); shot("10-sound"); close()
-        button("가사 수정").tap(); shot("11-lyrics-menu")
-        button("직접 편집").tap(); Thread.sleep(forTimeInterval: 0.8); shot("12-lyrics-edit")
+        shot("09-sleep-on")
+        button("편집").tap(); shot("11-lyrics-menu")
+        need(!button("이 가사가 맞아요").exists, "가사 확인 줄은 없어야 한다")
+        button("가사 직접 편집").tap(); Thread.sleep(forTimeInterval: 0.8); shot("12-lyrics-edit")
         button("0.5초 느리게").tap(); button("저장").tap(); Thread.sleep(forTimeInterval: 0.8)
-        button("가사 켜짐").tap(); shot("13-player-cover")
-        button("곡 메뉴").tap(); shot("14-track-menu")
+        words("가사 켜짐"); cover.tap(); words("가사 꺼짐"); shot("13-player-cover")
+        cover.tap(); words("가사 켜짐")
+        cover.swipeUp(velocity: .slow); words("가사 켜짐")
+        button("편집").tap(); button("곡 메뉴").tap(); Thread.sleep(forTimeInterval: 0.6); shot("14-track-menu")
         button("제목과 가수 고치기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("15-edit"); button("취소").tap(); Thread.sleep(forTimeInterval: 0.6)
         pullPlayer()
         need(!app.buttons["play"].exists, "쓸어내리면 재생 화면이 작아져야 한다")
-        tab("settings"); check("settings", "둘러보기"); shot("16-settings"); app.swipeUp(); shot("16-settings2")
+        tab("settings"); check("settings", "둘러보기"); shot("16-settings"); button("동영상").tap(); app.swipeUp(); shot("16-settings2")
         need(!app.buttons["back"].exists, "다른 메뉴로 가면 목록에서 나와야 한다")
         tab("downloads"); check("downloads", "둘러보기"); shot("17-downloads")
         tab("browse"); check("browse", "둘러보기"); Thread.sleep(forTimeInterval: 12); shot("18-browse")
         search("Me at the zoo")
         shot("19-browse-video")
+        button("저장 방식과 목록 고르기").tap(); Thread.sleep(forTimeInterval: 0.6)
+        need(button("동영상").isSelected, "설정에서 고른 저장 방식이 켜져 있어야 한다")
+        shot("19-save-video"); button("음악 파일").tap()
+        need(app.staticTexts["재생 화면에서 앨범 커버가 나옵니다 (약 4MB)."].exists, "방식을 바꾸면 설명도 바뀌어야 한다")
+        shot("19-save-music"); close()
     }
+
+    private var cover: XCUIElement { app.descendants(matching: .any)["cover"].firstMatch }
+    private func words(_ state: String, line: UInt = #line) {
+        Thread.sleep(forTimeInterval: 0.6)
+        need((cover.value as? String) == state, "\(state)이어야 한다. 지금 \(cover.value ?? "-")", line: line)
+    }
+
+    /// 원을 쓸어 올린다. 손을 천천히 움직이고 잠시 멈췄다 뗀다.
+    private func lift(_ dx: CGFloat, _ dy: CGFloat) {
+        let at = app.buttons["circle"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(.init(dx: dx, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        Thread.sleep(forTimeInterval: 0.8)
+    }
+
+    /// 원을 쓸어 올리면 어느 메뉴에서나 재생 화면이 열리고, 조금만 올리면 제자리로 돌아간다. 한 번 누르면 재생 바만 나온다.
+    func testCircle() {
+        start()
+        button("옥상의 여름, ").tap()
+        for t in ["library", "browse", "downloads", "settings"] {
+            tab(t); Thread.sleep(forTimeInterval: 0.6)
+            lift(0, -40); need(!app.buttons["play"].exists && !app.buttons["open-player"].exists, "\(t): 조금 올리면 그대로여야 한다")
+            lift(0, -320); need(app.buttons["play"].exists, "\(t): 쓸어 올리면 재생 화면이 열려야 한다")
+            if t == "library" { shot("50-lifted") }
+            pullPlayer(); need(!app.buttons["play"].exists, "\(t): 쓸어내리면 작아져야 한다")
+            app.buttons["circle"].tap(); need(app.buttons["open-player"].waitForExistence(timeout: 2), "\(t): 누르면 재생 바가 나와야 한다")
+            app.buttons["circle"].tap(); Thread.sleep(forTimeInterval: 0.6); check(t, "원 쓸기 뒤")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
+        lift(0, 200); need(app.buttons["play"].exists, "가로에서도 쓸면 열려야 한다")
+        button("작게 보기").tap(); Thread.sleep(forTimeInterval: 0.8)
+        lift(200, 0); need(app.buttons["play"].exists, "가로에서 옆으로 쓸어도 열려야 한다")
+    }
+
+    /// 동영상으로 저장한 곡은 커버 자리에 영상이 나온다. 긴 제목은 옆으로 흐른다.
+    func testVideoAndLongTitle() {
+        start("-dark")
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
+        button("유리창 너머, ").tap(); Thread.sleep(forTimeInterval: 1)
+        lift(0, -320); Thread.sleep(forTimeInterval: 6)
+        need(cover.label == "동영상", "영상이 나와야 한다"); shot("51-video")
+        cover.tap(); words("가사 꺼짐"); shot("52-video-only")
+        app.buttons["play"].tap(); Thread.sleep(forTimeInterval: 1); shot("53-video-paused")
+        app.buttons["play"].tap(); cover.tap()
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 2.5); shot("54-video-wide")
+        cover.tap(); words("가사 꺼짐"); shot("55-video-wide-only"); cover.tap()
+        XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 1.5)
+        button("작게 보기").tap(); Thread.sleep(forTimeInterval: 0.8)
+        tab("library"); Thread.sleep(forTimeInterval: 0.6)
+        app.swipeUp(); button("아주 긴 제목").tap(); Thread.sleep(forTimeInterval: 1)
+        lift(0, -320); need(cover.label == "앨범 커버", "음악만 저장한 곡은 커버가 나와야 한다")
+        shot("56-long-title"); Thread.sleep(forTimeInterval: 2); shot("57-long-title-later")
+    }
+
+    func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }
 
     private func pullPlayer() {
         let at = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.09))

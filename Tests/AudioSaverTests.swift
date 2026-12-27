@@ -76,6 +76,52 @@ final class AudioSaverTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: Files.music.path).count, 1)
     }
 
+    /// 유튜브와 같은 조각난 영상을 정리해 곡에 붙이고, 영상이 음악의 시간을 따라가는지 본다.
+    func testVideoFollowsMusic() async throws {
+        _ = try await save("abcdefghij1", "첫 곡")
+        let raw = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "film", withExtension: "mp4")), target = Files.video("abcdefghij1")
+        try await AudioSaver.finishVideo(raw, duration: 30, to: target)
+        try await AudioSaver.finishVideo(raw, duration: 30, to: target) // 다시 받아 바꾸는 경우
+        let asset = AVURLAsset(url: target), length = try await asset.load(.duration).seconds
+        XCTAssertEqual(length, 30, accuracy: 0.2)
+        let sounds = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertTrue(sounds.isEmpty)
+
+        let library = Library()
+        await library.adopt()
+        XCTAssertEqual(library["abcdefghij1"]?.hasVideo, true)
+
+        let film = Film(target)
+        var ready = false
+        film.ready = { ready = true }
+        for _ in 0..<100 where !ready { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(ready)
+        film.follow(12, playing: false)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(film.player.currentTime().seconds, 12, accuracy: 0.15, "멈춘 자리의 장면이 나와야 한다")
+        // 음악 시계를 흉내 내어 3초 동안 따라가게 한다.
+        let began = Date()
+        while case let t = -began.timeIntervalSinceNow, t < 3 { film.follow(20 + t, playing: true); try await Task.sleep(for: .milliseconds(250)) }
+        XCTAssertEqual(film.player.currentTime().seconds, 20 - began.timeIntervalSinceNow, accuracy: 0.25, "영상이 음악과 맞아야 한다")
+        film.follow(31, playing: true)
+        XCTAssertEqual(film.player.rate, 0, "영상이 먼저 끝나면 멈춰 있어야 한다")
+        film.close()
+
+        library.delete(["abcdefghij1"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "곡을 지우면 동영상도 지워야 한다")
+    }
+
+    /// 폰을 바꿔 동영상 파일만 없어졌으면 다시 받을 수 있어야 한다.
+    func testLostVideoCanBeSavedAgain() async throws {
+        _ = try await save("abcdefghij1", "첫 곡")
+        let library = Library()
+        await library.adopt()
+        library.change { $0.update("abcdefghij1") { $0.video = true } }
+        await library.adopt()
+        XCTAssertEqual(library["abcdefghij1"]?.hasVideo, false)
+        XCTAssertEqual(library.data.count, 1)
+    }
+
     func testSleepAtTrackEndStops() async throws {
         _ = try await save("abcdefghij1", "첫 곡")
         _ = try await save("abcdefghij2", "둘째 곡")

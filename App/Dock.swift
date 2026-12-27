@@ -10,7 +10,7 @@ struct Dock: View {
         if wide {
             ZStack(alignment: .bottomTrailing) {
                 VStack(spacing: 10) {
-                    PlayCircle()
+                    PlayCircle(wide: true)
                     VStack(spacing: 0) { items }
                         .frame(width: 72).background(Color.surface, in: Capsule()).modifier(Lift())
                 }
@@ -21,7 +21,7 @@ struct Dock: View {
             VStack(alignment: .trailing, spacing: 10) {
                 extras
                 HStack(spacing: 8) {
-                    PlayCircle()
+                    PlayCircle(wide: false)
                     HStack(spacing: 0) { items }
                         .frame(height: 70).background(Color.surface, in: Capsule()).modifier(Lift())
                 }
@@ -131,6 +131,22 @@ extension Nav {
 private struct PlayCircle: View {
     @Environment(Nav.self) private var nav
     @Environment(Player.self) private var player
+    let wide: Bool
+    @GestureState private var held = false
+
+    /// 위로 쓸어 올리면 재생 화면이 손을 따라 커진다. 가로에서는 원이 위에 있어 아래나 옆으로 쓸어도 된다.
+    private var lift: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($held) { _, on, _ in on = true }
+            .onChanged { d in if player.track != nil { nav.rise = far(d.translation) } }
+            .onEnded { d in
+                guard player.track != nil else { return }
+                if far(d.translation) > 70 || far(d.predictedEndTranslation) > 260 { nav.show(player: true) } else { drop() }
+            }
+    }
+    private func far(_ t: CGSize) -> CGFloat { max(0, wide ? max(abs(t.height), t.width) : -t.height) }
+    private func drop() { withAnimation(.spring(duration: 0.3)) { nav.rise = 0 } }
+
     var body: some View {
         Button { nav.toggleBar() } label: {
             ZStack {
@@ -150,6 +166,10 @@ private struct PlayCircle: View {
             .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
         }
         .buttonStyle(Press())
+        .highPriorityGesture(lift)
+        // 전화 등으로 손짓이 끊기면 제자리로 돌린다.
+        .onChange(of: held) { _, on in if !on, nav.rise > 0, !nav.playerOpen { drop() } }
+        .accessibilityAction(named: "재생 화면 열기") { if player.track != nil { nav.show(player: true) } }
         .accessibilityLabel((player.track.map { $0.title + (player.playing ? ", 재생 중" : ", 멈춤") } ?? "재생 중인 곡 없음") + (nav.barOpen ? ", 재생 바 접기" : ", 재생 바 펼치기"))
         .accessibilityIdentifier("circle")
     }
@@ -177,7 +197,7 @@ private struct PlayBar: View {
                         HStack(spacing: 10) {
                             Cover(id: t.id, size: 44, radius: 8)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(t.title).font(.ui(15, .bold)).lineLimit(1)
+                                Marquee(text: t.title, font: .ui(15, .bold), gap: 32)
                                 Text(t.artist.isEmpty ? player.queue.name : t.artist).font(.ui(13)).foregroundStyle(Color.deepText).lineLimit(1)
                             }
                             Spacer(minLength: 0)
@@ -202,9 +222,10 @@ private struct PlayBar: View {
 
 struct TimeSlide: View {
     @Environment(Player.self) private var player
+    var dark = true
     var changing: ((Double?) -> Void)?
     var body: some View {
-        Slide(value: player.time, range: 0...max(1, player.duration), dark: true, label: "재생 위치", spoken: clock(player.time),
+        Slide(value: player.time, range: 0...max(1, player.duration), dark: dark, label: "재생 위치", spoken: clock(player.time),
               changing: { changing?($0) }) { player.seek($0); changing?(nil) }
     }
 }
@@ -221,10 +242,10 @@ private struct SaveButton: View {
     var body: some View {
         if let id = browser.video {
             let list = library.data.playlist(settings.saveTo)
-            let here = library[id] != nil && (list == nil || list!.tracks.contains(id))
+            let here = library[id].map { !settings.saveVideo || $0.hasVideo } ?? false && (list == nil || list!.tracks.contains(id))
             let busy = downloads.jobs.contains { $0.id == id && $0.active }
             HStack(spacing: 0) {
-                Button { model.save(Video(id: id, title: browser.title), to: list?.id) } label: {
+                Button { model.save(Video(id: id, title: browser.title), to: list?.id, video: settings.saveVideo) } label: {
                     HStack(spacing: 9) {
                         Image(systemName: here ? "checkmark" : "arrow.down.to.line").font(.ui(16, .semibold))
                         Text(busy ? "저장하는 중" : here ? "저장된 곡" : list.map { "‘\($0.name)’에 저장" } ?? "저장").font(.ui(16, .bold)).lineLimit(1)
@@ -236,7 +257,7 @@ private struct SaveButton: View {
                 Button { nav.sheet = .saveVideo(Video(id: id, title: browser.title)) } label: {
                     Image(systemName: "chevron.down").font(.ui(14, .bold)).frame(width: 48, height: 54)
                 }
-                .accessibilityLabel("다른 목록에 저장")
+                .accessibilityLabel("저장 방식과 목록 고르기")
             }
             .buttonStyle(Press()).foregroundStyle(Color.light).background(Color.action, in: Capsule())
             .shadow(color: .black.opacity(0.22), radius: 9, y: 4)

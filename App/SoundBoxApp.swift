@@ -56,14 +56,15 @@ final class AppModel {
     }
 
     /// 저장하기 전에 와이파이인지 확인한다.
-    func save(_ v: Video, to list: String?) {
+    func save(_ v: Video, to list: String?, video: Bool) {
+        let fetch = library[v.id].map { video && !$0.hasVideo && !$0.isLocal } ?? true
         let go = { [self] in
-            downloads.add(v.id, title: v.title, to: list)
-            nav.say(library[v.id] != nil ? "보관함에 있던 곡을 넣었습니다" : "저장을 시작했습니다")
+            downloads.add(v.id, title: v.title, to: list, video: video)
+            nav.say(fetch ? "저장을 시작했습니다" : "보관함에 있던 곡을 넣었습니다")
         }
-        if settings.wifiOnly && downloads.cellular && library[v.id] == nil {
+        if settings.wifiOnly && downloads.cellular && fetch {
             nav.after { [nav] in
-                nav.asking = .init(title: "모바일 데이터로 저장할까요?", message: "지금 와이파이에 연결되어 있지 않습니다. 한 곡에 3~5MB쯤 씁니다.", button: "저장", done: go)
+                nav.asking = .init(title: "모바일 데이터로 저장할까요?", message: "지금 와이파이에 연결되어 있지 않습니다. 한 곡에 \(video ? "25MB 안팎을" : "3~5MB쯤") 씁니다.", button: "저장", done: go)
             }
         } else { nav.sheet = nil; go() }
     }

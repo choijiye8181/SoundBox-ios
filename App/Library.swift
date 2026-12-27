@@ -73,7 +73,7 @@ final class Library {
     func delete(_ ids: Set<String>) {
         for id in ids {
             guard let t = data[id] else { continue }
-            for u in [Files.file(t), Files.cover(id), Files.lyrics(id)] { try? FileManager.default.removeItem(at: u) }
+            for u in [Files.file(t), Files.cover(id), Files.lyrics(id), Files.video(id)] { try? FileManager.default.removeItem(at: u) }
             adjust[id] = nil; measured[id] = nil; lyrics[id] = nil
         }
         change { d in ids.forEach { d.remove($0) } }
@@ -129,6 +129,9 @@ final class Library {
 
     /// 시험 앱에서 저장했거나 목록에서 사라진 곡을 음악 폴더에서 찾아 넣는다.
     func adopt() async {
+        // 폰을 바꿔 동영상 파일이 없어진 곡은 다시 받을 수 있게 표시를 지운다.
+        let lost = data.recent.filter { $0.hasVideo && !FileManager.default.fileExists(atPath: Files.video($0.id).path) }.map(\.id)
+        if !lost.isEmpty { change { d in lost.forEach { d.update($0) { $0.video = nil } } } }
         let known = Set(data.recent.map(\.file))
         let files = ((try? FileManager.default.contentsOfDirectory(at: Files.music, includingPropertiesForKeys: [.creationDateKey])) ?? [])
             .filter { $0.pathExtension == "m4a" && !known.contains($0.lastPathComponent) }
@@ -138,7 +141,9 @@ final class Library {
             guard let m = name.wholeMatch(of: #/(.*) \[([A-Za-z0-9_\-]{11})\]/#), data[String(m.output.2)] == nil,
                   let seconds = try? AVAudioFile(forReading: u).seconds else { continue }
             let id = String(m.output.2)
-            add(await Self.read(u, id: id, seconds: seconds, fallback: String(m.output.1)), to: nil)
+            var t = await Self.read(u, id: id, seconds: seconds, fallback: String(m.output.1))
+            if FileManager.default.fileExists(atPath: Files.video(id).path) { t.video = true }
+            add(t, to: nil)
             measure(id)
         }
     }

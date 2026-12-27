@@ -6,6 +6,7 @@ struct FrameWatchView: View {
     var body: some View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-frames") { FrameLabel() }
+        if ProcessInfo.processInfo.arguments.contains("-rise") { HalfRisen() }
         #endif
     }
 }
@@ -50,7 +51,9 @@ enum Demo {
         for i in (0..<count).reversed() {
             let s = songs[i % songs.count], id = "demo" + String(format: "%07d", i)
             try? FileManager.default.linkItem(at: tone, to: Files.music.appending(path: id + ".m4a"))
-            d.add(Track(id: id, title: i < songs.count ? s.0 : "\(s.0) \(i)", artist: s.1, file: id + ".m4a", duration: 60))
+            // 시험 도구가 놓아 둔 짧은 영상을 ‘유리창 너머’에 붙인다.
+            let film = i == 4 && (try? FileManager.default.copyItem(at: URL(filePath: "/tmp/shots/film.mp4"), to: Files.video(id))) != nil
+            d.add(Track(id: id, title: i < songs.count ? s.0 : "\(s.0) \(i)", artist: s.1, file: id + ".m4a", duration: 60, video: film ? true : nil))
             try? cover(s.2, i % songs.count).write(to: Files.cover(id))
         }
         let ids = d.recent.map(\.id)
@@ -58,7 +61,13 @@ enum Demo {
         try? JSONEncoder().encode(d).write(to: Files.library)
         let words = ["난간에 기대어 본 하늘", "천천히 물들어 가던 오후", "네가 건넨 얼음컵 소리", "그 여름은 옥상에 있어", "바람이 불면 다시 떠올라", "우리가 웃던 그 자리에", "아직 노을이 남아 있어", "계단을 오르던 발소리", "조금씩 가까워지던 밤"]
         let l = Lyrics(source: .caption, confirmed: false, lines: words.enumerated().map { .init(ms: $0 * 3000, text: $1) })
-        try? JSONEncoder().encode(l).write(to: Files.lyrics(ids[0]))
+        for i in [0, 1, 4] { try? JSONEncoder().encode(l).write(to: Files.lyrics(ids[i])) }
+        if !args.contains("-frames") {
+            let jobs = [Downloads.Job(id: ids[4], title: "유리창 너머", list: "run", video: true, state: .done("저장 완료 · 가사 있음")),
+                        .init(id: ids[2], title: "늦은 버스", list: "run", video: false, state: .done("저장 완료")),
+                        .init(id: ids[1], title: "달리기 좋은 밤", list: "run", video: true, state: .failed(SaveError.videoFailed.message))]
+            try? JSONEncoder().encode(jobs).write(to: Files.downloads)
+        }
         settings.saveTo = "run"
         return settings
     }
@@ -82,6 +91,20 @@ enum Demo {
         b.frameLength = 44100
         for c in 0..<2 { for i in 0..<44100 { b.floatChannelData![c][i] = 0.05 * sin(Float(i) * 0.0627) } }
         for _ in 0..<60 { try? file.write(from: b) }
+    }
+}
+
+/// 원을 쓸어 올리는 중의 모습을 세워 두고 찍는다.
+private struct HalfRisen: View {
+    @Environment(Nav.self) private var nav
+    @Environment(Player.self) private var player
+    @Environment(Library.self) private var library
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1).task {
+            player.play(library.tracks(nil).map(\.id), name: "전체 곡")
+            try? await Task.sleep(for: .seconds(2))
+            nav.rise = 270
+        }
     }
 }
 

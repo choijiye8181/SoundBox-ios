@@ -24,16 +24,28 @@ enum AudioSaver {
         return VideoInfo(title: a.title, artist: a.author_name)
     }
 
-    static func findAudio(id: String, log: Log) async throws -> YouTubeKit.Stream {
+    static func streams(id: String, log: Log) async throws -> [YouTubeKit.Stream] {
         // 라이브러리 제작자의 서버는 쓰지 않고 아이폰 안에서만 찾는다.
         let streams = try await YouTube(videoID: id, methods: [.local]).streams
-        let audio = streams.filterAudioOnly()
         await log("찾은 형식: " + streams.map { "\(number($0))(\($0.fileExtension.rawValue))" }.joined(separator: " "))
-        guard let best = audio.filter({ $0.fileExtension == .m4a && $0.isNativelyPlayable }).highestAudioBitrateStream() else {
+        return streams
+    }
+
+    static func audio(in streams: [YouTubeKit.Stream], log: Log) async throws -> YouTubeKit.Stream {
+        guard let best = streams.filterAudioOnly().filter({ $0.fileExtension == .m4a && $0.isNativelyPlayable }).highestAudioBitrateStream() else {
             throw SaveError.noAudio
         }
         await log("고른 형식: \(number(best)), \((best.averageBitrate ?? best.bitrate ?? 0) / 1000)kbps")
         return best
+    }
+
+    static func video(in streams: [YouTubeKit.Stream], log: Log) async throws -> YouTubeKit.Stream {
+        let all = streams.filter { $0.includesVideoTrack && $0.fileExtension == .mp4 && $0.isNativelyPlayable }
+        guard let i = VideoOption.best(all.map { .init(height: $0.videoResolution ?? 0, h264: $0.videoCodec == .avc1, silent: !$0.includesAudioTrack) }) else {
+            throw SaveError.noVideo
+        }
+        await log("고른 동영상: \(number(all[i])), \(all[i].videoResolution ?? 0)p")
+        return all[i]
     }
 
     /// 기록에 남길 유튜브 형식 번호. 주소에서 이 값만 꺼낸다.
@@ -100,6 +112,24 @@ enum AudioSaver {
             try FileManager.default.moveItem(at: temp, to: target)
         }
         return seconds
+    }
+
+    /// 화질 변화 없이 영상만 보통 MP4로 다시 담는다. 소리는 따로 저장한 M4A를 쓴다.
+    static func finishVideo(_ raw: URL, duration: Double?, to target: URL) async throws {
+        let asset = AVURLAsset(url: raw), silent = AVMutableComposition()
+        guard let from = try await asset.loadTracks(withMediaType: .video).first,
+              let into = silent.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SaveError.videoFailed }
+        let (whole, turn) = try await from.load(.timeRange, .preferredTransform)
+        let length = duration.map { min(whole.duration, CMTime(seconds: $0, preferredTimescale: 90000)) } ?? whole.duration
+        try into.insertTimeRange(CMTimeRange(start: whole.start, duration: length), of: from, at: .zero)
+        into.preferredTransform = turn
+        guard let export = AVAssetExportSession(asset: silent, presetName: AVAssetExportPresetPassthrough) else { throw SaveError.videoFailed }
+        let temp = URL.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try await export.export(to: temp, as: .mp4)
+        guard try await AVURLAsset(url: temp).load(.isPlayable) else { throw SaveError.videoFailed }
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: temp, to: target)
     }
 
     private static func metadata(_ info: VideoInfo, _ cover: Data?) -> [AVMetadataItem] {

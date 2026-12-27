@@ -11,6 +11,8 @@ final class Downloads {
         let id: String
         var title: String
         var list: String?
+        /// 동영상도 받는다. 예전에 적어 둔 목록에는 없는 값이다.
+        var video: Bool?
         var state = State.waiting
         var active: Bool { switch state { case .done, .failed: false; default: true } }
     }
@@ -37,16 +39,16 @@ final class Downloads {
 
     var activeCount: Int { jobs.filter(\.active).count }
 
-    func add(_ id: String, title: String, to list: String?) {
+    func add(_ id: String, title: String, to list: String?, video: Bool) {
         jobs.removeAll { $0.id == id && !$0.active }
-        if let i = jobs.firstIndex(where: { $0.id == id }) { jobs[i].list = list }
-        else { jobs.append(Job(id: id, title: title, list: list)) }
+        if let i = jobs.firstIndex(where: { $0.id == id }) { jobs[i].list = list; jobs[i].video = video }
+        else { jobs.append(Job(id: id, title: title, list: list, video: video)) }
         save(); start()
     }
 
     func retry(_ id: String) {
         guard let j = jobs.first(where: { $0.id == id }) else { return }
-        add(id, title: j.title, to: j.list)
+        add(id, title: j.title, to: j.list, video: j.video == true)
     }
 
     func cancel(_ id: String) {
@@ -116,27 +118,26 @@ final class Downloads {
 
     private func save(_ job: Job) async throws -> String {
         let id = job.id
-        // 이미 있는 곡이면 목록에만 넣는다.
-        if library[id] != nil {
+        // 이미 있는 곡이면 목록에만 넣고, 없는 동영상만 더 받는다.
+        if let t = library[id] {
             library.change { d in if let l = job.list { d.add(id, to: l) } }
-            return "보관함에 있던 곡입니다"
+            guard job.video == true, !t.hasVideo, !t.isLocal else { return "보관함에 있던 곡입니다" }
+            set(id, .finding)
+            try await saveVideo(id, in: try await AudioSaver.streams(id: id) { [weak self] in await self?.note($0) }, from: 0)
+            return "저장 완료"
         }
         set(id, .finding)
         var found = VideoInfo(title: job.title, artist: "")
         do { found = try await AudioSaver.info(id: id) } catch { try Task.checkCancellation(); note("제목을 읽지 못함: \(Self.detail(error))") }
         if let i = jobs.firstIndex(where: { $0.id == id }) { jobs[i].title = found.title }
-        let stream = try await AudioSaver.findAudio(id: id) { [weak self] in await self?.note($0) }
-        while case let left = stream.availableAt.timeIntervalSinceNow, left > 0 {
-            set(id, .opening(Int(left.rounded(.up))))
-            try await Task.sleep(for: .seconds(min(1, left)))
-        }
-        set(id, .receiving(0))
-        let began = Date()
-        let raw = try await AudioSaver.download(stream.url) { [weak self] p in await self?.set(id, .receiving((p * 100).rounded() / 100)) }
+        let streams = try await AudioSaver.streams(id: id) { [weak self] in await self?.note($0) }
+        let stream = try await AudioSaver.audio(in: streams) { [weak self] in await self?.note($0) }
+        // 동영상이 훨씬 크므로 소리는 앞의 15%로 센다.
+        let share = job.video == true ? 0.15 : 1.0
+        let raw = try await receive(stream, id, 0...share)
         defer { try? FileManager.default.removeItem(at: raw) }
-        note("받기 완료: \(((try? raw.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1024)KB, \(String(format: "%.1f", Date().timeIntervalSince(began)))초")
 
-        set(id, .finishing)
+        if share == 1 { set(id, .finishing) }
         let cover = await AudioSaver.cover(id: id)
         let file = VideoURL.safeFileName(found.title) + " [\(id)].m4a"
         let seconds = try await AudioSaver.finish(raw, info: found, cover: cover, duration: Transfer.duration(of: stream.url), to: Files.music.appending(path: file))
@@ -148,7 +149,45 @@ final class Downloads {
         // 소리는 이미 저장했으므로 자막을 못 받아도 성공이다.
         let words = await captions(id)
         note("저장 완료: 길이 \(clock(seconds))")
+        if jobs.first(where: { $0.id == id })?.video == true { try await saveVideo(id, in: streams, from: share < 1 ? share : 0) }
         return "저장 완료" + (cover == nil ? " · 커버 없음" : "") + (words ? " · 가사 있음" : "")
+    }
+
+    /// 유튜브가 주소를 열 때까지 기다렸다가 임시 파일로 받는다.
+    private func receive(_ stream: YouTubeKit.Stream, _ id: String, _ part: ClosedRange<Double>) async throws -> URL {
+        while case let left = stream.availableAt.timeIntervalSinceNow, left > 0 {
+            set(id, .opening(Int(left.rounded(.up))))
+            try await Task.sleep(for: .seconds(min(1, left)))
+        }
+        set(id, .receiving(part.lowerBound))
+        let began = Date()
+        let raw = try await AudioSaver.download(stream.url) { [weak self] p in
+            await self?.set(id, .receiving(((part.lowerBound + p * (part.upperBound - part.lowerBound)) * 100).rounded() / 100))
+        }
+        note("받기 완료: \(((try? raw.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1024)KB, \(String(format: "%.1f", Date().timeIntervalSince(began)))초")
+        return raw
+    }
+
+    /// 소리를 저장한 곡에 동영상을 더한다. 실패해도 소리는 보관함에 남고, 다시 시도하면 동영상만 받는다.
+    private func saveVideo(_ id: String, in streams: [YouTubeKit.Stream], from: Double) async throws {
+        do {
+            let stream = try await AudioSaver.video(in: streams) { [weak self] in await self?.note($0) }
+            let raw = try await receive(stream, id, from...1)
+            defer { try? FileManager.default.removeItem(at: raw) }
+            set(id, .finishing)
+            try await AudioSaver.finishVideo(raw, duration: Transfer.duration(of: stream.url), to: Files.video(id))
+            try Task.checkCancellation()
+            // 받는 사이에 곡을 지웠으면 동영상도 남기지 않는다.
+            guard library[id] != nil else { try? FileManager.default.removeItem(at: Files.video(id)); return }
+            library.change { $0.update(id) { $0.video = true } }
+            note("동영상 저장 완료")
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            // 유튜브가 막은 것과 볼 수 있는 동영상이 없는 것은 그대로 알린다.
+            if let e = error as? SaveError, e == .http(429) || e == .noVideo { throw e }
+            note("동영상 실패: " + Self.detail(error))
+            throw SaveError.videoFailed
+        }
     }
 
     /// 유튜브 자막을 가사로 받는다.

@@ -33,6 +33,10 @@ extension Color {
     static let bad = pair(0xA4463D, 0xE59E95)
     static let badFill = Color(red: 0.643, green: 0.275, blue: 0.239)
     static let badTint = pair(0xF3E1DE, 0x46302F)
+    /// 꺼진 셔플과 반복
+    static let off = pair(0x8794A0, 0x77828A)
+    /// 커버 위를 덮어 가사가 읽히게 하는 색
+    static let veil = Color(red: 0.10, green: 0.11, blue: 0.13)
     static let light = Color(red: 0.969, green: 0.976, blue: 0.980)
 }
 
@@ -206,6 +210,43 @@ struct SheetFrame<Content: View>: View {
         .foregroundStyle(Color.ink)
         .presentationDetents([.height(height)])
         .presentationCornerRadius(28).presentationBackground(Color.surface)
+    }
+}
+
+/// 길면 옆으로 천천히 흐르고, 다 보이면 그대로 있는 한 줄
+struct Marquee: View {
+    let text: String
+    let font: Font
+    var gap: CGFloat = 48
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @State private var room: CGFloat = 0
+    @State private var long: CGFloat = 0
+    @State private var go = false
+
+    var body: some View {
+        let flows = !calm && room > 0 && long > room + 1
+        Text(text).font(font).lineLimit(1).opacity(flows ? 0 : 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+            .background(alignment: .leading) {
+                Text(text).font(font).lineLimit(1).fixedSize().hidden().accessibilityHidden(true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { long = $0 }
+            }
+            .overlay(alignment: .leading) {
+                if flows {
+                    Color.clear.overlay(alignment: .leading) {
+                        HStack(spacing: gap) { Text(text); Text(text) }.font(font).lineLimit(1).fixedSize()
+                            .offset(x: go ? -(long + gap) : 0)
+                            .animation(go ? .linear(duration: (long + gap) / 30).delay(1.5).repeatForever(autoreverses: false) : nil, value: go)
+                    }
+                    .clipped()
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+                    .accessibilityHidden(true)
+                    // 화면이 다 열린 뒤에 흐르기 시작한다.
+                    .task(id: "\(text) \(long)") { go = false; try? await Task.sleep(for: .milliseconds(700)); if !Task.isCancelled { go = true } }
+                }
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel(text).accessibilityAddTraits(.isStaticText)
     }
 }
 

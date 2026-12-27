@@ -5,15 +5,13 @@ import SwiftUI
 struct PlayerScreen: View {
     @Environment(Nav.self) private var nav
     @Environment(Player.self) private var player
-    @Environment(Library.self) private var library
-    @Environment(AppSettings.self) private var settings
     let wide: Bool
 
     var body: some View {
         GeometryReader { g in
-            if wide { landscape(g.size) } else { portrait(g.size) }
+            if wide { landscape(g.size, side: max(0, 20 - g.safeAreaInsets.leading)) } else { portrait(g.size) }
         }
-        .foregroundStyle(Color.light)
+        .foregroundStyle(Color.ink)
         .accessibilityElement(children: .contain).accessibilityIdentifier("player")
         .accessibilityAction(.escape) { nav.show(player: false) }
     }
@@ -27,112 +25,87 @@ struct PlayerScreen: View {
             }
     }
 
-    private var grip: some View { Capsule().fill(Color.deepTrack).frame(width: 40, height: 5) }
-
     private func portrait(_ size: CGSize) -> some View {
-        // 작은 아이폰에서도 아래 버튼까지 한 화면에 들어오게 커버를 줄인다.
-        let cover = max(160, min(size.width - 48, size.height - 440))
+        // 아래 버튼까지 한 화면에 들어오도록 남는 높이만 커버에 쓴다.
+        let cover = CGSize(width: size.width - 40, height: max(160, min((size.width - 40) * 1.45, size.height - 268)))
         return VStack(spacing: 0) {
-            VStack(spacing: 4) {
-                grip.padding(.top, 4)
-                HStack {
-                    IconButton(symbol: "chevron.down", label: "작게 보기") { nav.show(player: false) }
-                    Spacer()
-                    Text(player.queue.name).font(.ui(14)).foregroundStyle(Color.deepText).lineLimit(1)
-                    Spacer()
-                    IconButton(symbol: "ellipsis", label: "곡 메뉴") { if let t = player.track { nav.sheet = .track(t.id, list: nil) } }
-                }
-            }
-            .contentShape(Rectangle()).gesture(pull).padding(.horizontal, -10)
-            Spacer(minLength: 6).frame(maxHeight: 20)
-            CoverLyrics(size: cover)
-            tools.padding(.top, 16)
+            top.padding(.horizontal, -10).padding(.bottom, 4)
+            CoverLyrics(size: cover, wide: false)
             Spacer(minLength: 0)
-            title.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).gesture(pull)
-            times.padding(.top, 8)
-            buttons.padding(.top, 6)
+            title
             Spacer(minLength: 0)
-            HStack(spacing: 10) {
-                Pill(title: "재생 순서", symbol: "text.line.last.and.arrowtriangle.forward", kind: .deep) { nav.sheet = .queue }
-                SleepPill()
-            }
-            .padding(.bottom, 8)
+            TimeLine()
+            Spacer(minLength: 0)
+            buttons.padding(.bottom, 8)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 20)
     }
 
-    private func landscape(_ size: CGSize) -> some View {
-        let cover = min(size.height - 24, size.width * 0.42)
-        return HStack(spacing: 36) {
-            CoverLyrics(size: cover)
+    private func landscape(_ size: CGSize, side: CGFloat) -> some View {
+        let room = size.width - side * 2 - 28
+        return HStack(spacing: 28) {
+            CoverLyrics(size: CGSize(width: room * 0.565, height: size.height - 16), wide: true)
             VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    grip.padding(.bottom, 4)
-                    HStack(alignment: .top) {
-                        title
-                        Spacer(minLength: 8)
-                        IconButton(symbol: "chevron.down", label: "작게 보기") { nav.show(player: false) }
-                    }
-                }
-                .contentShape(Rectangle()).gesture(pull)
-                Spacer(minLength: 0)
-                times
+                Color.clear.contentShape(Rectangle()).gesture(pull)
+                top.padding(.horizontal, -10)
+                title.padding(.top, 12)
+                TimeLine().padding(.vertical, 6)
                 buttons
-                Spacer(minLength: 0)
-                HStack(spacing: 8) { tools }
+                Color.clear
             }
-            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 20).frame(width: size.width, height: size.height)
+        .padding(.horizontal, side).frame(width: size.width, height: size.height)
+    }
+
+    private var top: some View {
+        HStack(spacing: 0) {
+            ThinIcon(symbol: "chevron.down", label: "작게 보기") { nav.show(player: false) }
+            Spacer(minLength: 0)
+            SleepButton()
+            ThinIcon(symbol: "music.note.list", label: "재생 순서") { nav.sheet = .queue }
+            ThinIcon(symbol: "slider.horizontal.3", label: "소리 맞추기") { nav.sheet = .sound }
+            ThinIcon(symbol: "square.and.pencil", label: "편집") { if let t = player.track { nav.sheet = .song(t.id) } }
+        }
+        // 버튼 위에서 시작해도 쓸어내리는 것이 먼저다.
+        .contentShape(Rectangle()).highPriorityGesture(pull)
     }
 
     private var title: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(player.track?.title ?? "재생 중인 곡 없음").font(.ui(24, .heavy)).lineLimit(2).minimumScaleFactor(0.8)
-            Text(player.track?.artist ?? "").font(.ui(16)).foregroundStyle(Color.deepText).lineLimit(1)
+            Marquee(text: player.track?.title ?? "재생 중인 곡 없음", font: .ui(24, .semibold)).accessibilityAddTraits(.isHeader)
+            Text(player.track?.artist ?? "").font(.ui(16)).foregroundStyle(Color.sub).lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).gesture(pull)
     }
-
-    private var times: some View { TimeLine() }
 
     private var buttons: some View {
         HStack {
-            IconButton(symbol: "shuffle", label: player.queue.shuffled ? "셔플 켜짐" : "셔플 꺼짐") { player.toggleShuffle() }
-                .foregroundStyle(player.queue.shuffled ? Color.deepFill : .light).overlay(alignment: .bottom) { dot(player.queue.shuffled) }
+            ThinIcon(symbol: "shuffle", label: player.queue.shuffled ? "셔플 켜짐" : "셔플 꺼짐", size: 20) { player.toggleShuffle() }
+                .foregroundStyle(player.queue.shuffled ? Color.ink : .off)
             Spacer()
-            IconButton(symbol: "backward.end.fill", label: "이전 곡", size: 24) { player.previous() }
+            ThinIcon(symbol: "backward.end", label: "이전 곡", size: 25) { player.previous() }
             Spacer()
-            Button { player.toggle() } label: {
-                Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.ui(28)).frame(width: 72, height: 72)
-                    .foregroundStyle(Color(red: 0.17, green: 0.24, blue: 0.29)).background(Color.light, in: Circle())
-            }
-            .buttonStyle(Press()).accessibilityLabel(player.playing ? "일시정지" : "재생").accessibilityIdentifier("play")
+            ThinIcon(symbol: player.playing ? "pause" : "play", label: player.playing ? "일시정지" : "재생", size: 29) { player.toggle() }
+                .accessibilityIdentifier("play")
             Spacer()
-            IconButton(symbol: "forward.end.fill", label: "다음 곡", size: 24) { player.next() }
+            ThinIcon(symbol: "forward.end", label: "다음 곡", size: 25) { player.next() }
             Spacer()
             let mode = player.queue.mode
-            IconButton(symbol: mode == .one ? "repeat.1" : "repeat", label: mode == .off ? "반복 꺼짐" : mode == .all ? "전체 반복" : "한 곡 반복") { player.cycleRepeat() }
-                .foregroundStyle(mode == .off ? Color.light : .deepFill).overlay(alignment: .bottom) { dot(mode != .off) }
+            ThinIcon(symbol: mode == .one ? "repeat.1" : "repeat", label: mode == .off ? "반복 꺼짐" : mode == .all ? "전체 반복" : "한 곡 반복", size: 20) { player.cycleRepeat() }
+                .foregroundStyle(mode == .off ? Color.off : .ink)
         }
-        .padding(.horizontal, -6)
     }
+}
 
-    private func dot(_ on: Bool) -> some View { Circle().fill(Color.deepFill).frame(width: 5, height: 5).opacity(on ? 1 : 0) }
-
-    private func editLyrics() { if let t = player.track { nav.sheet = .lyrics(t.id) } }
-
-    private var tools: some View {
-        HStack(spacing: 8) {
-            Pill(title: settings.lyricsOn ? "가사 켜짐" : "가사 꺼짐", kind: .deep, wide: false) { settings.lyricsOn.toggle() }
-            if wide { IconButton(symbol: "pencil", label: "가사 수정", size: 17, action: editLyrics).background(Color.deepButton, in: Circle()) }
-            else { Pill(title: "가사 수정", symbol: "pencil", kind: .deep, wide: false, action: editLyrics) }
-            Spacer(minLength: 0)
-            if wide {
-                IconButton(symbol: "text.line.last.and.arrowtriangle.forward", label: "재생 순서", size: 17) { nav.sheet = .queue }.background(Color.deepButton, in: Circle())
-                IconButton(symbol: "moon", label: "취침 타이머", size: 17) { nav.sheet = .sleep }.background(Color.deepButton, in: Circle())
-            }
-            IconButton(symbol: "slider.horizontal.3", label: "소리 맞추기", size: 17) { nav.sheet = .sound }.background(Color.deepButton, in: Circle())
-        }
+/// 테두리로만 그린 버튼
+private struct ThinIcon: View {
+    let symbol: String
+    let label: String
+    var size: CGFloat = 20
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { Image(systemName: symbol).font(.ui(size)).frame(width: 46, height: 48) }
+            .buttonStyle(Press()).accessibilityLabel(label)
     }
 }
 
@@ -141,61 +114,87 @@ private struct TimeLine: View {
     @State private var drag: Double?
     var body: some View {
         VStack(spacing: -4) {
-            TimeSlide { drag = $0 }
+            TimeSlide(dark: false) { drag = $0 }
             HStack { Text(clock(drag ?? player.time)); Spacer(); Text(clock(player.duration)) }
-                .font(.ui(13)).monospacedDigit().foregroundStyle(Color.deepText).accessibilityHidden(true)
+                .font(.ui(14)).monospacedDigit().accessibilityHidden(true)
         }
+        .padding(.horizontal, 6)
     }
 }
 
-private struct SleepPill: View {
+/// 달 아이콘. 타이머가 도는 동안에만 남은 시간이 옆에 나온다.
+private struct SleepButton: View {
     @Environment(Nav.self) private var nav
     @Environment(Player.self) private var player
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
-            Pill(title: text(c.date), symbol: player.sleep == nil ? "moon" : "moon.fill", kind: .deep) { nav.sheet = .sleep }.monospacedDigit()
+            let left = text(c.date)
+            Button { nav.sheet = .sleep } label: {
+                HStack(spacing: 0) {
+                    if let left { Text(left).font(.ui(14)).monospacedDigit().lineLimit(1).fixedSize() }
+                    Image(systemName: "moon").font(.ui(20)).frame(width: 46, height: 48)
+                }
+            }
+            .buttonStyle(Press()).accessibilityLabel("취침 타이머" + (left.map { ", " + $0 } ?? ""))
         }
-        .frame(height: 44)
+        .frame(height: 48)
     }
-    private func text(_ now: Date) -> String {
+    private func text(_ now: Date) -> String? {
         switch player.sleep {
-        case nil: "취침 타이머"
-        case .trackEnd: "이 곡까지만"
-        case .at(let end): "\(clock(max(0, end.timeIntervalSince(now)))) 남음"
+        case nil: return nil
+        case .trackEnd: return "이 곡까지만"
+        case .at(let end):
+            let s = max(0, end.timeIntervalSince(now))
+            return s > 60 ? "\(Int((s / 60).rounded(.up)))분 남음" : "\(Int(s))초 남음"
         }
     }
 }
 
-/// 커버와 그 위에 겹치는 가사
+/// 커버 자리. 음악 파일로 저장한 곡은 앨범 커버, 동영상으로 저장한 곡은 영상이 나온다. 누르면 가사가 켜지고 꺼진다.
 private struct CoverLyrics: View {
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
     @Environment(Downloads.self) private var downloads
     @Environment(Nav.self) private var nav
-    let size: CGFloat
+    let size: CGSize
+    let wide: Bool
     @State private var fetching = false
 
     var body: some View {
         let t = player.track
-        ZStack {
-            Cover(id: t?.id, size: size, radius: 16).id(t?.id)
-            if settings.lyricsOn, let t {
-                Color.black.opacity(0.58)
-                if let l = library.lyrics[t.id], !l.lines.isEmpty {
-                    LyricsView(lyrics: l, scale: settings.lyricsScale).id(t.id)
-                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14), .init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    if !l.confirmed {
-                        Text(l.label + " · 확인 전").font(.ui(13)).padding(.horizontal, 10).frame(height: 26)
-                            .background(Color.deep, in: Capsule()).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                } else { none(t) }
+        let film = t.map { $0.hasVideo && FileManager.default.fileExists(atPath: Files.video($0.id).path) } ?? false
+        let words = t.flatMap { library.lyrics[$0.id] }.flatMap { $0.lines.isEmpty ? nil : $0 }
+        // 가로에서 가사가 없는 동영상은 영상만 가운데에 둔다.
+        let on = settings.lyricsOn && t != nil && !(film && wide && words == nil)
+        ZStack(alignment: .top) {
+            Cover(id: t?.id, size: max(size.width, size.height), radius: 0).id(t?.id)
+                .blur(radius: film ? 24 : 0, opaque: true)
+                .frame(width: size.width, height: size.height).clipped()
+            if film || on { Color.veil.opacity(film ? 0.55 : 0.7) }
+            let low = size.width * 9 / 16, gap: CGFloat = wide ? 0 : 36
+            if film, let t {
+                TrackVideo(id: t.id).id(t.id)
+                    .frame(width: size.width, height: on ? low : size.height).offset(y: on ? gap : 0)
+            }
+            if on, let t {
+                Group {
+                    if let words { LyricsView(lyrics: words, scale: settings.lyricsScale * (film && wide ? 0.82 : 1), reach: film && wide ? 1 : 2).id(t.id) }
+                    else { none(t).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                }
+                .padding(.top, film ? gap + low : 0)
             }
         }
-        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: 16))
+        .foregroundStyle(Color.light)
+        .frame(width: size.width, height: size.height).clipShape(RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
-        .onTapGesture { settings.lyricsOn.toggle() }
+        .onTapGesture { flip() }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("cover")
+        .accessibilityLabel(film ? "동영상" : "앨범 커버").accessibilityValue(on ? "가사 켜짐" : "가사 꺼짐")
+        .accessibilityAction(named: on ? "가사 끄기" : "가사 켜기") { flip() }
     }
+
+    private func flip() { withAnimation(.easeInOut(duration: 0.25)) { settings.lyricsOn.toggle() } }
 
     private func none(_ t: Track) -> some View {
         VStack(spacing: 10) {
@@ -226,11 +225,12 @@ private struct CoverLyrics: View {
     }
 }
 
-/// 지금 부르는 줄이 크고 굵게 가운데로 온다. 손으로 넘기면 손을 뗀 뒤 1초 후 돌아온다.
+/// 지금 부르는 줄이 크게 가운데로 오고 위아래로 몇 줄만 보인다. 손으로 넘기면 모두 보이고, 손을 뗀 뒤 1초 후 돌아온다.
 private struct LyricsView: View {
     @Environment(Player.self) private var player
     let lyrics: Lyrics
     let scale: Double
+    let reach: Int
     @State private var held = false
     @State private var back: Task<Void, Never>?
 
@@ -242,10 +242,10 @@ private struct LyricsView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { i, line in
                             Text(line.text.isEmpty ? " " : line.text)
-                                .font(.ui((i == now ? 24 : 16) * scale, i == now ? .bold : .regular))
-                                .foregroundStyle(.white.opacity(i == now || !lyrics.timed ? 1 : 0.78))
+                                .font(.ui((i == now ? 26 : 17) * scale, i == now ? .semibold : .regular))
+                                .opacity(i == now || !lyrics.timed ? 1 : held || abs(i - (now ?? 0)) <= reach ? 0.8 : 0)
                                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity).padding(.vertical, 7).id(i)
+                                .frame(maxWidth: .infinity).padding(.vertical, 8 * scale).id(i)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -254,14 +254,13 @@ private struct LyricsView: View {
                 }
                 .scrollIndicators(.hidden)
                 .onScrollPhaseChange { old, phase in
-                    if phase == .interacting { held = true; back?.cancel() }
+                    if phase == .interacting { withAnimation(.easeOut(duration: 0.2)) { held = true }; back?.cancel() }
                     else if phase == .idle, held {
                         back?.cancel()
                         back = Task {
                             try? await Task.sleep(for: .seconds(1))
                             guard !Task.isCancelled else { return }
-                            held = false
-                            withAnimation(.easeOut(duration: 0.35)) { reader.scrollTo(now ?? 0, anchor: .center) }
+                            withAnimation(.easeOut(duration: 0.35)) { held = false; if lyrics.timed { reader.scrollTo(now ?? 0, anchor: .center) } }
                         }
                     }
                 }
@@ -272,5 +271,6 @@ private struct LyricsView: View {
                 .onAppear { if let now { reader.scrollTo(now, anchor: .center) } }
             }
         }
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.92), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
     }
 }

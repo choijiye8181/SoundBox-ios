@@ -17,7 +17,8 @@ struct SheetView: View {
             case .sleep: SleepSheet()
             case .sleepDefault: SleepDefault()
             case .sound: SoundPage()
-            case .lyrics(let id): LyricsMenu(id: id)
+            case .song(let id): LyricsMenu(id: id, song: true)
+            case .lyrics(let id): LyricsMenu(id: id, song: false)
             case .lyricsFind(let id): LyricsFind(id: id)
             case .lyricsEdit(let id): LyricsEdit(id: id)
             case .queue: QueuePage()
@@ -75,7 +76,7 @@ private struct Choice: View {
     }
 }
 
-/// 어디에 저장할지 고른다. 고른 목록은 다음부터 한 번에 저장된다.
+/// 저장 방식과 목록을 고른다. 고른 대로 다음부터 한 번에 저장된다.
 private struct TargetSheet: View {
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
@@ -83,10 +84,17 @@ private struct TargetSheet: View {
     @Environment(AppModel.self) private var model
     let video: Video?
     @State private var picked = ""
+    @State private var film = false
     @State private var naming: Nav.Naming?
 
     var body: some View {
-        SheetFrame(title: video == nil ? "저장할 플레이리스트" : "어디에 저장할까요?") {
+        SheetFrame(title: video == nil ? "저장할 플레이리스트" : "어떻게 저장할까요?") {
+            if video != nil {
+                part("저장 방식")
+                Segments(items: [(false, "음악 파일"), (true, "동영상")], value: $film).padding(.vertical, 8)
+                Text(film ? "재생 화면에서 커버 대신 영상이 나옵니다 (약 25MB)." : "재생 화면에서 앨범 커버가 나옵니다 (약 4MB).").font(.ui(13)).foregroundStyle(Color.sub).padding(.bottom, 14)
+                part("저장할 목록")
+            }
             ForEach(library.playlists) { p in
                 let t = library.tracks(p.id)
                 Choice(tracks: t, title: p.name, sub: "\(t.count)곡", on: picked == p.id) { picked = p.id }
@@ -98,14 +106,15 @@ private struct TargetSheet: View {
             .buttonStyle(Press())
             Pill(title: video == nil ? "정하기" : "저장", kind: .main, height: 54) {
                 settings.saveTo = picked
-                if let video { model.save(video, to: picked.isEmpty ? nil : picked) } else { nav.sheet = nil }
+                if let video { settings.saveVideo = film; model.save(video, to: picked.isEmpty ? nil : picked, video: film) } else { nav.sheet = nil }
             }
             .padding(.top, 6)
-            Text("다음부터는 고른 목록에 한 번에 저장됩니다.").font(.ui(14)).foregroundStyle(Color.sub).frame(maxWidth: .infinity).padding(.top, 12)
+            Text(video == nil ? "다음부터는 고른 목록에 한 번에 저장됩니다." : "다음부터는 고른 방식과 목록으로 한 번에 저장됩니다.").font(.ui(14)).foregroundStyle(Color.sub).frame(maxWidth: .infinity).padding(.top, 12)
         }
-        .onAppear { picked = library.data.playlist(settings.saveTo)?.id ?? "" }
+        .onAppear { picked = library.data.playlist(settings.saveTo)?.id ?? ""; film = settings.saveVideo }
         .nameAlert($naming)
     }
+    private func part(_ s: String) -> some View { Text(s).font(.ui(14, .bold)).foregroundStyle(Color.sub).accessibilityAddTraits(.isHeader) }
 }
 
 private struct LongPressSheet: View {
@@ -117,8 +126,10 @@ private struct LongPressSheet: View {
     var body: some View {
         let list = library.data.playlist(settings.saveTo)
         SheetFrame(title: video.title) {
-            MenuRow(symbol: "arrow.down.to.line", title: list.map { "‘\($0.name)’에 저장" } ?? "보관함에 저장", sub: "한 번에 저장") { model.save(video, to: list?.id) }
-            MenuRow(symbol: "books.vertical", title: "다른 목록에 저장", sub: "저장할 목록을 고릅니다") { nav.sheet = .saveVideo(video) }
+            let to = (list.map { "‘\($0.name)’에" } ?? "보관함에") + " · 약 "
+            MenuRow(symbol: "music.note", title: "음악 파일로 저장", sub: to + "4MB") { model.save(video, to: list?.id, video: false) }
+            MenuRow(symbol: "film", title: "동영상으로 저장", sub: to + "25MB · 커버 대신 영상") { model.save(video, to: list?.id, video: true) }
+            MenuRow(symbol: "books.vertical", title: "다른 목록에 저장", sub: "저장 방식과 목록을 고릅니다") { nav.sheet = .saveVideo(video) }
             Text("영상에 들어가지 않아도 저장됩니다. 이미 저장한 곡이면 목록에만 추가합니다.").font(.ui(14)).foregroundStyle(Color.sub).padding(.top, 8)
         }
     }
@@ -538,21 +549,23 @@ private struct LyricsMenu: View {
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
     let id: String
+    /// 재생 화면의 편집 버튼에서 열었다. 곡 메뉴로 가는 줄이 붙는다.
+    let song: Bool
     var body: some View {
         let l = library.lyrics[id]
-        SheetFrame(title: "가사 수정") {
-            if let l, !l.confirmed {
-                MenuRow(symbol: "checkmark", title: "이 가사가 맞아요", sub: "‘확인 전’ 표시를 없앱니다") { var c = l; c.confirmed = true; library.setLyrics(c, id); nav.sheet = nil }
-            }
+        // 받은 그대로인 자막은 잃을 것이 없으므로 묻지 않는다.
+        let mine = l.map { $0.source != .caption && $0.source != .auto } ?? false
+        SheetFrame(title: song ? "편집" : "가사 수정") {
             MenuRow(symbol: "magnifyingglass", title: "가사 찾기", sub: "제목과 가수로 LRCLIB에서 검색") { nav.sheet = .lyricsFind(id) }
-            MenuRow(symbol: "pencil", title: "직접 편집", sub: "붙여넣기, 줄별 수정, 시간 맞추기") { nav.sheet = .lyricsEdit(id) }
+            MenuRow(symbol: "pencil", title: song ? "가사 직접 편집" : "직접 편집", sub: "붙여넣기, 줄별 수정, 시간 맞추기") { nav.sheet = .lyricsEdit(id) }
             if library[id]?.isLocal == false {
-                MenuRow(symbol: "arrow.clockwise", title: l == nil ? "유튜브 자막 받기" : "유튜브 자막 다시 받기", sub: l == nil ? nil : "지금 가사를 바꾸기 전에 먼저 물어봅니다") {
-                    if l == nil { nav.sheet = nil; fetch() }
+                MenuRow(symbol: "arrow.clockwise", title: l == nil ? "유튜브 자막 받기" : "유튜브 자막 다시 받기", sub: l == nil ? "영상에 있는 자막을 가사로 씁니다" : "고친 내용이 있으면 먼저 물어봅니다") {
+                    if !mine { nav.sheet = nil; fetch() }
                     else { nav.after { nav.asking = .init(title: "유튜브 자막으로 바꿀까요?", message: "지금 가사는 사라집니다. 자막을 못 받으면 그대로 둡니다.", button: "바꾸기", done: fetch) } }
                 }
             }
-            if l != nil {
+            if song { MenuRow(symbol: "ellipsis", title: "곡 메뉴", sub: "제목 고치기, 다른 목록으로 옮기기") { nav.sheet = .track(id, list: nil) } }
+            if l != nil, !song {
                 MenuRow(symbol: "trash", title: "가사 지우기", bad: true) {
                     nav.after { nav.asking = .init(title: "가사를 지울까요?", message: "이 곡의 가사만 지웁니다.", button: "지우기", bad: true) { library.setLyrics(nil, id) } }
                 }

@@ -15,13 +15,18 @@ enum Files {
     static var queue: URL { data.appending(path: "queue.json") }
     static var downloads: URL { data.appending(path: "downloads.json") }
     static func cover(_ id: String) -> URL { data.appending(path: "covers/\(id).jpg") }
+    static func video(_ id: String) -> URL { data.appending(path: "videos/\(id).mp4") }
     static func lyrics(_ id: String) -> URL { data.appending(path: "lyrics/\(id).json") }
     static func file(_ t: Track) -> URL { music.appending(path: t.file) }
 
     static func prepare() {
-        for d in [music, data, data.appending(path: "covers"), data.appending(path: "lyrics")] {
+        for d in [music, data, data.appending(path: "covers"), data.appending(path: "lyrics"), data.appending(path: "videos")] {
             try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         }
+        // 동영상은 크고 다시 받을 수 있으므로 아이클라우드 백업에 넣지 않는다.
+        var films = data.appending(path: "videos"), v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? films.setResourceValues(v)
     }
 
     private static let line = DispatchQueue(label: "files")

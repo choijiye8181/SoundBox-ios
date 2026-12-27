@@ -17,6 +17,8 @@ final class AppSettings {
     var wifiOnly: Bool { didSet { put(wifiOnly, "wifiOnly") } }
     /// 저장할 플레이리스트. 비어 있으면 전체 곡에만 넣는다.
     var saveTo: String { didSet { put(saveTo, "saveTo") } }
+    /// 저장할 때 동영상도 함께 받는다.
+    var saveVideo: Bool { didSet { put(saveVideo, "saveVideo") } }
     var loudOn: Bool { didSet { put(loudOn, "loudOn") } }
     /// 기준 크기(LUFS). 작게 -18, 보통 -14, 크게 -11
     var loudTarget: Double { didSet { put(loudTarget, "loudTarget") } }
@@ -34,6 +36,7 @@ final class AppSettings {
         store.register(defaults: ["wifiOnly": true, "loudOn": true, "loudTarget": -14.0, "remember": true, "sleepMinutes": 30, "lyricsOn": true, "lyricsScale": 1.0])
         wifiOnly = store.bool(forKey: "wifiOnly")
         saveTo = store.string(forKey: "saveTo") ?? ""
+        saveVideo = store.bool(forKey: "saveVideo")
         loudOn = store.bool(forKey: "loudOn")
         loudTarget = store.double(forKey: "loudTarget")
         remember = store.bool(forKey: "remember")

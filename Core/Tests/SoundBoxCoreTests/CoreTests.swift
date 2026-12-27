@@ -23,6 +23,23 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(VideoURL.safeFileName(String(repeating: "가", count: 200)).count, 80)
     }
 
+    func testBestVideo() {
+        func best(_ a: [(Int, Bool, Bool)]) -> Int? { VideoOption.best(a.map { .init(height: $0.0, h264: $0.1, silent: $0.2) }) }
+        XCTAssertEqual(best([(1080, true, true), (480, true, true), (360, true, false), (480, false, true)]), 1)
+        XCTAssertEqual(best([(360, true, false), (360, true, true)]), 1, "같은 크기면 소리 없는 것")
+        XCTAssertEqual(best([(1080, true, true), (720, true, true)]), 1, "큰 것뿐이면 그중 작은 것")
+        XCTAssertEqual(best([(480, false, true), (240, true, true)]), 1, "가벼운 형식이 먼저")
+        XCTAssertEqual(best([(480, false, true)]), 0)
+        XCTAssertNil(best([]))
+        XCTAssertNil(best([(0, true, true)]))
+    }
+
+    /// 0.2.0에서 만든 보관함에는 동영상 표시가 없다.
+    func testOldTrackHasNoVideo() throws {
+        let t = try JSONDecoder().decode(Track.self, from: Data(#"{"id":"a","title":"t","artist":"","file":"a.m4a","duration":3}"#.utf8))
+        XCTAssertFalse(t.hasVideo)
+    }
+
     func testTransfer() {
         XCTAssertEqual(Transfer.rangeHeader(from: 0), "bytes=0-1048575")
         XCTAssertEqual(Transfer.rangeHeader(from: 1048576), "bytes=1048576-2097151")

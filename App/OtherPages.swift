@@ -57,13 +57,14 @@ private struct JobRow: View {
     }
 
     private var text: (String, Color) {
-        switch job.state {
-        case .waiting: ("대기 중", .sub)
-        case .finding: ("소리를 찾는 중 · 15초쯤 걸립니다", .accent)
-        case .opening(let s): ("유튜브가 파일을 열어 줄 때까지 \(s)초", .accent)
-        case .receiving(let p): ("받는 중 \(Int(p * 100))%", .accent)
-        case .finishing: ("제목과 커버를 넣는 중", .accent)
-        case .done(let s): (s, .sub)
+        let kind = job.video == true ? "동영상 · " : "음악 파일 · "
+        return switch job.state {
+        case .waiting: (kind + "대기 중", .sub)
+        case .finding: (kind + "찾는 중 · 15초쯤 걸립니다", .accent)
+        case .opening(let s): (kind + "유튜브가 열어 줄 때까지 \(s)초", .accent)
+        case .receiving(let p): (kind + "받는 중 \(Int(p * 100))%", .accent)
+        case .finishing: (kind + "마무리하는 중", .accent)
+        case .done(let s): (kind + s, .sub)
         case .failed(let s): (s, .bad)
         }
     }
@@ -79,13 +80,17 @@ struct SettingsPage: View {
 
     var body: some View {
         @Bindable var settings = settings
+        let films = library.data.recent.filter(\.hasVideo).count
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("설정").font(.ui(32, .heavy)).padding(.top, 6).accessibilityAddTraits(.isHeader).accessibilityIdentifier("page-settings")
                 head("저장", first: true)
                 toggle("와이파이에서만 저장", "모바일 데이터일 때는 저장 전에 물어봅니다", $settings.wifiOnly)
                 go("저장할 플레이리스트", value: library.data.playlist(settings.saveTo)?.name ?? "전체 곡만") { nav.sheet = .saveTarget }
-                plain("저장 음질", "유튜브 원본 소리를 그대로 저장합니다") { Text("M4A").foregroundStyle(Color.sub) }
+                choice("저장 방식") {
+                    Segments(items: [(false, "음악 파일"), (true, "동영상")], value: $settings.saveVideo)
+                    Text("동영상은 재생 화면에서 커버 대신 영상이 나옵니다. 4분 곡 기준 음악 파일은 약 4MB, 동영상은 약 25MB입니다.").font(.ui(13)).foregroundStyle(Color.sub)
+                }
                 head("재생과 소리")
                 go("소리 맞추기", "곡마다 다른 소리 크기를 일정하게", value: settings.loudOn ? AppSettings.targets.first { $0.0 == settings.loudTarget }?.1 ?? "" : "꺼짐") { nav.sheet = .sound }
                 toggle("듣던 곡 기억하기", "앱을 다시 켜면 듣던 위치부터", $settings.remember)
@@ -95,7 +100,7 @@ struct SettingsPage: View {
                 toggle("커버 위 가사 표시", nil, $settings.lyricsOn)
                 choice("가사 글자 크기") { Segments(items: [(0.85, "작게"), (1.0, "보통"), (1.2, "크게")], value: $settings.lyricsScale) }
                 head("앱 관리")
-                plain("저장 공간", "음악 \(library.data.count)곡과 커버") { Text(size(used)).foregroundStyle(Color.sub) }
+                plain("저장 공간", "음악 \(library.data.count - films)곡, 동영상 \(films)곡") { Text(size(used)).foregroundStyle(Color.sub) }
                 plain("임시 파일 비우기", nil) {
                     Pill(title: "\(size(temp)) 비우기", wide: false) {
                         guard downloads.activeCount == 0 else { return nav.say("저장이 끝난 뒤에 비울 수 있습니다") }
