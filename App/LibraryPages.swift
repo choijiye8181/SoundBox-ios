@@ -14,7 +14,7 @@ struct LibraryPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
-                        Text("보관함").font(.ui(32, .heavy)).accessibilityAddTraits(.isHeader)
+                        Text("보관함").font(.ui(32, .heavy)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("page-library")
                         Spacer()
                         IconButton(symbol: "plus", label: "추가") { nav.sheet = .add }
                         IconButton(symbol: "slider.horizontal.3", label: "소리 맞추기") { nav.sheet = .sound }.padding(.trailing, -10)
@@ -118,7 +118,7 @@ struct WideLibrary: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("보관함").font(.ui(24, .heavy)).accessibilityAddTraits(.isHeader)
+                        Text("보관함").font(.ui(24, .heavy)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("page-library")
                         Spacer()
                         IconButton(symbol: "plus", label: "추가", size: 18) { nav.sheet = .add }
                     }

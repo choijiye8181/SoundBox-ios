@@ -2,7 +2,8 @@ import SwiftUI
 
 enum Tab: String, CaseIterable, Identifiable {
     case library, browse, downloads, settings
-    var id: String { rawValue }
+    // 넘기는 화면의 자리를 이 값으로 찾으므로 글자가 아니라 자기 자신이어야 한다.
+    var id: Self { self }
     var title: String {
         switch self { case .library: "보관함"; case .browse: "탐색"; case .downloads: "다운로드"; case .settings: "설정" }
     }

@@ -119,10 +119,13 @@ struct PlayerScreen: View {
 
     private func dot(_ on: Bool) -> some View { Circle().fill(Color.deepFill).frame(width: 5, height: 5).opacity(on ? 1 : 0) }
 
+    private func editLyrics() { if let t = player.track { nav.sheet = .lyrics(t.id) } }
+
     private var tools: some View {
         HStack(spacing: 8) {
             Pill(title: settings.lyricsOn ? "가사 켜짐" : "가사 꺼짐", kind: .deep, wide: false) { settings.lyricsOn.toggle() }
-            Pill(title: "가사 수정", symbol: "pencil", kind: .deep, wide: false) { if let t = player.track { nav.sheet = .lyrics(t.id) } }
+            if wide { IconButton(symbol: "pencil", label: "가사 수정", size: 17, action: editLyrics).background(Color.deepButton, in: Circle()) }
+            else { Pill(title: "가사 수정", symbol: "pencil", kind: .deep, wide: false, action: editLyrics) }
             Spacer(minLength: 0)
             if wide {
                 IconButton(symbol: "text.line.last.and.arrowtriangle.forward", label: "재생 순서", size: 17) { nav.sheet = .queue }.background(Color.deepButton, in: Circle())

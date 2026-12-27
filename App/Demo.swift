@@ -109,6 +109,7 @@ private final class FrameMeter: NSObject {
         guard link == nil else { return }
         link = CADisplayLink(target: self, selector: #selector(step))
         link?.add(to: .main, forMode: .common)
+        StallTrace.start()
     }
     func reset() { worst = 0; total = 0; late = 0; stuck = 0; last = 0 }
 
@@ -121,6 +122,38 @@ private final class FrameMeter: NSObject {
         if gap > 34 { late += 1 }
         if gap > 250 { stuck += 1 }
         if now - shown > 0.5 { shown = now; text = "frames=\(total) late=\(late) stuck=\(stuck) worst=\(Int(worst))ms" }
+    }
+}
+
+/// 화면이 0.4초 넘게 멈추면 그때 무엇을 하고 있었는지 /tmp/shots/stall.txt에 적는다.
+private enum StallTrace {
+    nonisolated(unsafe) private static var beat = CFAbsoluteTimeGetCurrent()
+    nonisolated(unsafe) private static var file: Int32 = -1
+
+    static func start() {
+        file = open("/tmp/shots/stall.txt", O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        let main = pthread_self()
+        signal(SIGUSR2) { _ in
+            var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 60)
+            let n = backtrace(&frames, 60)
+            backtrace_symbols_fd(&frames, n, StallTrace.file)
+            write(StallTrace.file, "\n", 1)
+        }
+        let t = Timer(timeInterval: 0.05, repeats: true) { _ in beat = CFAbsoluteTimeGetCurrent() }
+        RunLoop.main.add(t, forMode: .common)
+        Thread.detachNewThread {
+            var count = 0
+            while true {
+                usleep(200_000)
+                let gap = CFAbsoluteTimeGetCurrent() - beat
+                if gap < 0.4 { count = 0; continue }
+                count += 1
+                guard count <= 3 else { continue }
+                let head = "STALL \(String(format: "%.1f", gap))s\n"
+                write(file, head, head.utf8.count)
+                pthread_kill(main, SIGUSR2)
+            }
+        }
     }
 }
 #endif

@@ -9,7 +9,7 @@ struct DownloadsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("다운로드").font(.ui(32, .heavy)).accessibilityAddTraits(.isHeader)
+                    Text("다운로드").font(.ui(32, .heavy)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("page-downloads")
                     Spacer()
                     if downloads.jobs.contains(where: { !$0.active }) {
                         Button("끝난 항목 지우기") { withAnimation { downloads.clearFinished() } }.font(.ui(14, .bold)).foregroundStyle(Color.accent).frame(minHeight: 44)
@@ -81,7 +81,7 @@ struct SettingsPage: View {
         @Bindable var settings = settings
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("설정").font(.ui(32, .heavy)).padding(.top, 6).accessibilityAddTraits(.isHeader)
+                Text("설정").font(.ui(32, .heavy)).padding(.top, 6).accessibilityAddTraits(.isHeader).accessibilityIdentifier("page-settings")
                 head("저장", first: true)
                 toggle("와이파이에서만 저장", "모바일 데이터일 때는 저장 전에 물어봅니다", $settings.wifiOnly)
                 go("저장할 플레이리스트", value: library.data.playlist(settings.saveTo)?.name ?? "전체 곡만") { nav.sheet = .saveTarget }
