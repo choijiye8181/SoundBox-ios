@@ -57,6 +57,7 @@ final class AudioSaverTests: XCTestCase {
         player.seek(2)
         player.pause()
         XCTAssertFalse(player.playing)
+        try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(player.time, 2, accuracy: 0.4)
 
         Files.flush()

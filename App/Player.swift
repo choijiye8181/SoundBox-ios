@@ -19,16 +19,12 @@ final class Player {
     let settings: AppSettings
     var track: Track? { library[queue.current] }
 
-    @ObservationIgnored private var engine = AVAudioEngine()
-    @ObservationIgnored private var node = AVAudioPlayerNode()
-    @ObservationIgnored private var eq = AVAudioUnitEQ(numberOfBands: 1)
+    @ObservationIgnored private let output = Output()
     @ObservationIgnored private var file: AVAudioFile?
-    @ObservationIgnored private var from = 0.0
-    /// 예전에 건 재생이 끝났다는 알림을 가려낸다.
+    /// 예전에 건 재생에서 늦게 온 답을 가려낸다.
     @ObservationIgnored private var token = 0
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var resume = false
-    @ObservationIgnored private var faded = false
     @ObservationIgnored private var saved = Date.distantPast
     /// 앱이 소리를 낼 때 유튜브 영상을 멈추게 한다.
     @ObservationIgnored var onPlay: (() -> Void)?
@@ -37,7 +33,6 @@ final class Player {
 
     init(library: Library, settings: AppSettings) {
         self.library = library; self.settings = settings
-        build()
         commands()
         notices()
         if settings.remember, let s = Files.read(Session.self, Files.queue) {
@@ -45,12 +40,6 @@ final class Player {
             queue.remove(Set(s.queue.ids.filter { library[$0] == nil }))
             if track != nil, open(), queue.current == s.queue.current { time = min(s.time, max(0, duration - 1)) }
         }
-    }
-
-    private func build() {
-        engine = AVAudioEngine(); node = AVAudioPlayerNode(); eq = AVAudioUnitEQ(numberOfBands: 1)
-        eq.bands[0].bypass = true
-        engine.attach(node); engine.attach(eq)
     }
 
     // MARK: 조작
@@ -97,9 +86,10 @@ final class Player {
         save(); publish()
     }
 
+    /// 소리 장치는 켜 둔 채 곡만 바꿔 끊김을 줄인다.
     private func startCurrent() {
-        halt(); time = 0; problem = nil
-        if open() { play() }
+        time = 0; problem = nil
+        if open() { play() } else { halt() }
         save()
     }
 
@@ -118,55 +108,47 @@ final class Player {
     }
 
     func play() {
-        guard file != nil || open(), let file else { return }
+        guard let file = self.file ?? (open() ? self.file : nil) else { return }
         if time >= duration - 0.2 { time = 0 }
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
-            if !engine.isRunning {
-                guard engine.outputNode.outputFormat(forBus: 0).sampleRate > 0 else { throw CocoaError(.featureUnsupported) }
-                engine.connect(node, to: eq, format: file.processingFormat)
-                engine.connect(eq, to: engine.mainMixerNode, format: file.processingFormat)
-                engine.prepare()
-                try engine.start()
-            }
-        } catch { problem = "소리를 켤 수 없습니다. 다른 앱의 통화나 녹음이 끝난 뒤 다시 눌러 주세요."; playing = false; publish(); return }
-        applyGain()
-        schedule(file)
         playing = true; problem = nil
-        startTimer(); publish(); onPlay?()
-    }
-
-    private func schedule(_ file: AVAudioFile) {
         token += 1
-        let mine = token, rate = file.processingFormat.sampleRate
-        let start = min(max(0, AVAudioFramePosition(time * rate)), max(0, file.length - 1))
-        from = Double(start) / rate
-        node.scheduleSegment(file, startingFrame: start, frameCount: AVAudioFrameCount(file.length - start), at: nil,
-                             completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        let mine = token
+        output.start(file, at: time, gain: gain(queue.current)) { [weak self] in
             Task { @MainActor in if let self, self.token == mine, self.playing { self.next(auto: true) } }
+        } failed: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.token == mine else { return }
+                self.halt(); self.publish()
+                self.problem = "소리를 켤 수 없습니다. 다른 앱의 통화나 녹음이 끝난 뒤 다시 눌러 주세요."
+            }
         }
-        node.play()
+        startTimer(); publish(); onPlay?()
     }
 
     func pause() {
         guard playing else { return }
-        tick(); halt(); save(); publish()
+        halt(keep: true); save(); publish()
     }
 
     private func stopAt(_ t: Double) { halt(); time = t; save(); publish() }
 
-    /// 소리를 멈춘다. 이어서 재생할 때는 기억한 위치에서 다시 건다.
-    private func halt() {
+    /// 소리를 멈춘다. keep이면 멈춘 자리를 정확히 받아 둔다.
+    private func halt(keep: Bool = false) {
         token += 1; playing = false
-        node.stop(); engine.stop()
-        unfade()
         timer?.invalidate(); timer = nil
+        guard keep else { output.stop(); return }
+        let mine = token
+        output.stop { [weak self] t in
+            Task { @MainActor in
+                guard let self, self.token == mine else { return }
+                self.time = min(self.duration, t); self.save(); self.publish()
+            }
+        }
     }
 
     func seek(_ to: Double) {
         time = min(max(0, to), max(0, duration - 0.3))
-        if playing, let file { token += 1; node.stop(); schedule(file) }
+        if playing { play() }
         save(); publish()
     }
 
@@ -182,24 +164,19 @@ final class Player {
 
     private func tick() {
         guard playing else { return }
-        if let n = node.lastRenderTime, n.isSampleTimeValid, let p = node.playerTime(forNodeTime: n) {
-            time = min(duration, max(from, from + Double(p.sampleTime) / p.sampleRate))
+        let mine = token
+        output.position { [weak self] t in
+            Task { @MainActor in if let self, self.token == mine { self.time = min(self.duration, t) } }
         }
         if case .at(let end) = sleep {
             let left = end.timeIntervalSinceNow
             if left <= 0 { sleep = nil; halt(); save(); publish(); return }
-            if left < 10 { faded = true; engine.mainMixerNode.outputVolume = Float(left / 10) }
+            if left < 10 { output.fade(left / 10) }
         }
         if -saved.timeIntervalSinceNow > 10 { save() }
     }
 
-    func setSleep(_ s: Sleep?) { sleep = s; unfade() }
-
-    /// 소리 장치를 준비하는 데 시간이 걸리므로, 실제로 소리를 줄였을 때만 되돌린다.
-    private func unfade() {
-        guard faded else { return }
-        faded = false; engine.mainMixerNode.outputVolume = 1
-    }
+    func setSleep(_ s: Sleep?) { sleep = s; output.fade(1) }
 
     // MARK: 소리 맞추기
 
@@ -211,7 +188,7 @@ final class Player {
         return settings.loudOn ? Gain.total(m, target: settings.loudTarget, adjust: more) : min(more, max(0, -1 - (m?.peakDb ?? 0)))
     }
 
-    func applyGain() { eq.globalGain = Float(gain(queue.current)) }
+    func applyGain() { output.set(gain: gain(queue.current)) }
 
     // MARK: 기억하기
 
@@ -289,15 +266,18 @@ final class Player {
         c.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(200))
-                guard let self, self.playing, !self.engine.isRunning else { return }
-                self.halt(); self.play()
+                guard let self, self.playing else { return }
+                let mine = self.token
+                self.output.checkStopped { [weak self] in
+                    Task { @MainActor in if let self, self.token == mine, self.playing { self.play() } }
+                }
             }
         }
         c.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let on = self.playing
-                self.playing = false; self.token += 1; self.build()
+                self.halt(); self.output.rebuild()
                 if on { self.play() }
             }
         }

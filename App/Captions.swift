@@ -39,9 +39,9 @@ enum Captions {
                     await log("자막 없음: \(c.name) \(answer.playabilityStatus?.status ?? "?")"); continue
                 }
                 await log("자막: \(item.languageCode)\(item.auto ? " 자동" : ""), \(c.name)")
-                guard var url = URLComponents(string: item.baseUrl.hasPrefix("/") ? "https://www.youtube.com" + item.baseUrl : item.baseUrl) else { continue }
-                url.queryItems = (url.queryItems ?? []).filter { $0.name != "fmt" } + [.init(name: "fmt", value: "json3")]
-                guard let u = url.url else { continue }
+                // 서명이 바뀌지 않게 주소는 받은 그대로 두고 형식만 덧붙인다.
+                let base = (item.baseUrl.hasPrefix("/") ? "https://www.youtube.com" : "") + item.baseUrl.replacing(#/&fmt=[^&]*/#, with: "")
+                guard let u = URL(string: base + "&fmt=json3") else { continue }
                 var r = URLRequest(url: u, timeoutInterval: 20)
                 r.setValue(c.agent, forHTTPHeaderField: "User-Agent")
                 let (data, response) = try await URLSession.shared.data(for: r)
@@ -51,7 +51,7 @@ enum Captions {
                 if !lines.isEmpty { return Lyrics(source: item.auto ? .auto : .caption, confirmed: false, lines: lines) }
                 await log("자막이 비어 있음")
             } catch is CancellationError { throw CancellationError() }
-            catch { problem = error; await log("자막 실패: \(error)") }
+            catch { problem = error; await log("자막 실패: \(Downloads.detail(error))") }
         }
         if let problem { throw problem }
         return nil

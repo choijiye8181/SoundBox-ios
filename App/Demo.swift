@@ -93,17 +93,15 @@ private struct FrameLabel: View {
     }
 }
 
-/// 0.5초마다 글자를 바꾸고, 그 사이에 늦은 프레임을 센다.
+/// 0.5초마다 글자를 바꾸고, 그 사이에 늦은 프레임을 센다. 시험 컴퓨터가 느려진 때는 뺀다.
 @MainActor @Observable
 private final class FrameMeter: NSObject {
     private(set) var text = "-"
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var last = 0.0
-    @ObservationIgnored private var worst = 0.0
     @ObservationIgnored private var shown = 0.0
     @ObservationIgnored private var total = 0
     @ObservationIgnored private var late = 0
-    @ObservationIgnored private var stuck = 0
 
     func start() {
         guard link == nil else { return }
@@ -111,49 +109,75 @@ private final class FrameMeter: NSObject {
         link?.add(to: .main, forMode: .common)
         StallTrace.start()
     }
-    func reset() { worst = 0; total = 0; late = 0; stuck = 0; last = 0 }
+    func reset() { total = 0; late = 0; last = 0; StallTrace.reset() }
 
     @objc private func step(_ l: CADisplayLink) {
         let now = CACurrentMediaTime()
         defer { last = now }
         guard last > 0 else { return }
-        let gap = (now - last) * 1000
-        total += 1; worst = max(worst, gap)
-        if gap > 34 { late += 1 }
-        if gap > 250 { stuck += 1 }
-        if now - shown > 0.5 { shown = now; text = "frames=\(total) late=\(late) stuck=\(stuck) worst=\(Int(worst))ms" }
+        total += 1
+        if now - last > 0.034 { late += 1 }
+        if now - shown > 0.5 { shown = now; text = "frames=\(total) late=\(late) " + StallTrace.summary }
     }
 }
 
-/// 화면이 0.4초 넘게 멈추면 그때 무엇을 하고 있었는지 /tmp/shots/stall.txt에 적는다.
+/// 화면이 0.25초 넘게 멈추면 길이와 그때 하던 일을 /tmp/shots/stall.txt에 적는다.
+/// 지켜보는 쪽까지 함께 늦어졌으면 앱이 아니라 시험 컴퓨터가 멈춘 것으로 따로 센다.
 private enum StallTrace {
-    nonisolated(unsafe) private static var beat = CFAbsoluteTimeGetCurrent()
-    nonisolated(unsafe) private static var file: Int32 = -1
+    nonisolated(unsafe) private static var beat = CACurrentMediaTime()
+    nonisolated(unsafe) private static var frames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 80)
+    nonisolated(unsafe) private static var depth: Int32 = 0
+    nonisolated(unsafe) private static var stalls: [Int] = []
+    nonisolated(unsafe) private static var machine = 0.0
+    private static let lock = NSLock()
+
+    static func reset() { lock.withLock { stalls = []; machine = 0 } }
+    static var summary: String { lock.withLock { "stalls=\(stalls)ms machine=\(Int(machine * 1000))ms" } }
 
     static func start() {
-        file = open("/tmp/shots/stall.txt", O_WRONLY | O_CREAT | O_APPEND, 0o644)
         let main = pthread_self()
-        signal(SIGUSR2) { _ in
-            var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 60)
-            let n = backtrace(&frames, 60)
-            backtrace_symbols_fd(&frames, n, StallTrace.file)
-            write(StallTrace.file, "\n", 1)
-        }
-        let t = Timer(timeInterval: 0.05, repeats: true) { _ in beat = CFAbsoluteTimeGetCurrent() }
+        _ = backtrace(frames, 1)
+        signal(SIGUSR2) { _ in StallTrace.depth = backtrace(StallTrace.frames, 80) }
+        let t = Timer(timeInterval: 0.02, repeats: true) { _ in beat = CACurrentMediaTime() }
         RunLoop.main.add(t, forMode: .common)
-        Thread.detachNewThread {
-            var count = 0
+        let watcher = Thread {
+            let out = FileHandle(forWritingAtPath: "/tmp/shots/stall.txt") ?? {
+                FileManager.default.createFile(atPath: "/tmp/shots/stall.txt", contents: nil)
+                return FileHandle(forWritingAtPath: "/tmp/shots/stall.txt")
+            }()
+            var began: Double?, slow = 0.0, stack: [String] = [], last = CACurrentMediaTime()
             while true {
-                usleep(200_000)
-                let gap = CFAbsoluteTimeGetCurrent() - beat
-                if gap < 0.4 { count = 0; continue }
-                count += 1
-                guard count <= 3 else { continue }
-                let head = "STALL \(String(format: "%.1f", gap))s\n"
-                write(file, head, head.utf8.count)
-                pthread_kill(main, SIGUSR2)
+                usleep(20_000)
+                let now = CACurrentMediaTime(), over = now - last - 0.03
+                last = now
+                if over > 0.02 { slow += over; lock.withLock { machine += over } }
+                if now - beat > 0.25 {
+                    guard began == nil else { continue }
+                    began = beat; depth = 0
+                    pthread_kill(main, SIGUSR2)
+                    usleep(20_000)
+                    let n = depth
+                    if n > 0, let names = backtrace_symbols(frames, n) {
+                        stack = (0..<Int(n)).map { names[$0].map { String(cString: $0) } ?? "" }
+                        free(names)
+                    }
+                    // 이름을 찾는 데 걸린 시간은 컴퓨터가 느린 것으로 세지 않는다.
+                    last = CACurrentMediaTime()
+                } else {
+                    if let b = began {
+                        let long = beat - b
+                        let tool = stack.contains { $0.contains("XCTAutomation") }
+                        if !tool && slow < long / 3 { lock.withLock { stalls.append(Int(long * 1000)) } }
+                        let head = "STALL \(String(format: "%.2f", long))s 컴퓨터 \(String(format: "%.2f", slow))s\(tool ? " 시험도구" : "")\n"
+                        try? out?.seekToEnd(); try? out?.write(contentsOf: Data((head + stack.joined(separator: "\n") + "\n").utf8))
+                        began = nil; stack = []
+                    }
+                    slow = 0
+                }
             }
         }
+        watcher.qualityOfService = .userInteractive
+        watcher.start()
     }
 }
 #endif

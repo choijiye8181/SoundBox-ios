@@ -180,6 +180,9 @@ final class ScreenTests: XCTestCase {
             at("library", "오른쪽으로 쓸기")
         }
         report("쓸어서 24번")
+        // 한 번 쓸면 꼭 한 칸만 가야 한다.
+        for t in ["browse", "downloads", "settings"] { sweep(-1); check(t, "한 칸씩 왼쪽") }
+        for t in ["downloads", "browse", "library"] { sweep(1); check(t, "한 칸씩 오른쪽") }
         sweep(1); at("library", "끝에서 더 쓸기")
 
         // 쓸어 넘기는 도중에 다른 메뉴를 누른다.
@@ -191,7 +194,13 @@ final class ScreenTests: XCTestCase {
         at("library", "목록 여닫기"); report("목록 여닫기 5번")
         button("운동할 때").tap(); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); app.swipeDown(velocity: .fast); report("200곡 목록 넘기기")
         tab("downloads"); at("downloads", "목록에서 바로 다른 메뉴로")
-        for _ in 0..<4 { app.buttons["circle"].tap(); app.buttons["open-player"].tap(); button("작게 보기").tap() }
+        for _ in 0..<4 {
+            app.buttons["circle"].tap()
+            need(app.buttons["open-player"].waitForExistence(timeout: 2), "원을 누르면 재생 바가 나와야 한다")
+            app.buttons["open-player"].tap()
+            need(app.buttons["play"].waitForExistence(timeout: 2), "재생 화면이 나와야 한다")
+            button("작게 보기").tap()
+        }
         at("downloads", "재생 화면 여닫기"); report("재생 화면 여닫기 4번")
         // 화면을 돌리면서 옮긴다.
         for (o, t) in [(UIDeviceOrientation.landscapeLeft, "library"), (.portrait, "browse"), (.landscapeRight, "settings"), (.portrait, "downloads")] {
