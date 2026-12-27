@@ -68,6 +68,8 @@ jobs:
             only: -only-testing:SoundBoxUITests/ScreenTests/testWide -only-testing:SoundBoxUITests/ScreenTests/testListEditing
           - name: 메뉴 이동
             only: -only-testing:SoundBoxUITests/ScreenTests/testMenusKeepUp
+          - name: 메뉴 혼자
+            only: -only-testing:SoundBoxUITests/ScreenTests/testMenusAlone
     name: 시험 (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
@@ -83,6 +85,9 @@ jobs:
           xcrun simctl bootstatus "$ID" -b
           # 처음 글자를 칠 때 나오는 자판 안내가 화면을 가리지 않게 한다.
           xcrun simctl spawn "$ID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          # 시험 컴퓨터가 얼마나 바쁜지도 적어, 앱이 멈춘 것과 가려낸다.
+          mkdir -p /tmp/shots
+          (while sleep 10; do echo "SYS $(date -u +%T) $(sysctl -n vm.loadavg vm.swapusage | tr '\n' ' ') $(memory_pressure -Q | tail -1)"; done >> /tmp/shots/sys.txt) &
           TEST_RUNNER_LIVE=1 xcodebuild test -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
             -derivedDataPath build ${{ matrix.only }} -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 CODE_SIGNING_ALLOWED=NO 2>&1 \
             | tee test.log | grep --line-buffered -E 'error:|Test Case|TEST|MENU |LIVE ' || { tail -60 test.log; exit 1; }
@@ -94,4 +99,5 @@ jobs:
             sips -s format jpeg -s formatOptions 45 -Z 760 "$f" --out s.jpg >/dev/null
             echo "SHOT $(basename "$f" .png) $(base64 -i s.jpg | tr -d '\n')"
           done
+          cat /tmp/shots/sys.txt || true
           [ -f /tmp/shots/stall.txt ] && sed "s/^/TRACE /" /tmp/shots/stall.txt || true

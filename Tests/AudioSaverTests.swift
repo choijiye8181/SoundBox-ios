@@ -47,9 +47,12 @@ final class AudioSaverTests: XCTestCase {
         XCTAssertNil(player.problem)
         XCTAssertTrue(player.playing)
         XCTAssertEqual(player.duration, 5, accuracy: 0.15)
+        // 소리 장치는 뒤에서 켜진다. 켜진 뒤에는 실제 시간만큼 나아가야 한다.
+        for _ in 0..<50 where player.time < 0.3 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertGreaterThan(player.time, 0.2, "5초 안에 소리가 시작되어야 한다")
+        let before = player.time
         try await Task.sleep(for: .seconds(1.5))
-        XCTAssertGreaterThan(player.time, 0.7)
-        XCTAssertLessThan(player.time, 2.5)
+        XCTAssertEqual(player.time - before, 1.5, accuracy: 0.5)
         player.seek(4)
         try await Task.sleep(for: .seconds(2.2))
         XCTAssertEqual(player.track?.title, "첫 곡", "끝나면 다음 곡으로 넘어가야 한다")

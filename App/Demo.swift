@@ -86,10 +86,40 @@ enum Demo {
 }
 
 private struct FrameLabel: View {
+    @Environment(Nav.self) private var nav
     @State private var meter = FrameMeter()
+    @State private var marching = "-"
     var body: some View {
-        Button { meter.reset() } label: { Text(meter.text).font(.system(size: 6)).foregroundStyle(.gray.opacity(0.4)).frame(width: 60, height: 12) }
-            .accessibilityIdentifier("frames").onAppear { meter.start() }
+        Button { meter.reset() } label: { Text(meter.text).lineLimit(1).font(.system(size: 6)).foregroundStyle(.gray.opacity(0.4)).frame(width: 60, height: 12) }
+            .accessibilityIdentifier("frames")
+            .accessibilityValue(marching)
+            .onAppear { meter.start() }
+            .task { if ProcessInfo.processInfo.arguments.contains("-march") { await march() } }
+    }
+
+    /// 시험 도구 없이 앱이 스스로 메뉴를 옮겨 다닌다. 도구가 화면을 읽느라 생기는 멈춤이 섞이지 않는다.
+    private func march() async {
+        func rest(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        var log = ""
+        func phase(_ name: String, _ body: () async -> Void) async {
+            meter.reset(); await body(); await rest(600)
+            log += "\(name): \(meter.now) / "
+        }
+        await rest(3000)
+        await phase("유튜브 처음 열기") { nav.tab = .browse; await rest(9000) }
+        await phase("메뉴 40번") { for _ in 0..<10 { for t in Tab.allCases { nav.tab = t; await rest(330) } } }
+        await phase("움직이는 중에 바꾸기 24번") { for _ in 0..<8 { for t in [Tab.library, .settings, .browse] { nav.tab = t; await rest(120) } } }
+        nav.tab = .library; await rest(600)
+        await phase("200곡 목록 8번") {
+            for _ in 0..<8 {
+                withAnimation(.easeOut(duration: 0.25)) { nav.open = ListRef(id: "run") }
+                await rest(450); nav.close(); await rest(400)
+            }
+        }
+        await phase("재생 화면 8번") {
+            for _ in 0..<8 { nav.toggleBar(); await rest(350); nav.show(player: true); await rest(500); nav.show(player: false); await rest(450) }
+        }
+        marching = log + "끝 \(nav.tab)"
     }
 }
 
@@ -117,60 +147,88 @@ private final class FrameMeter: NSObject {
         guard last > 0 else { return }
         total += 1
         if now - last > 0.034 { late += 1 }
-        if now - shown > 0.5 { shown = now; text = "frames=\(total) late=\(late) " + StallTrace.summary }
+        if now - shown > 0.5 { shown = now; text = self.now }
     }
+    var now: String { "frames=\(total) late=\(late) " + StallTrace.summary }
 }
 
 /// 화면이 0.25초 넘게 멈추면 길이와 그때 하던 일을 /tmp/shots/stall.txt에 적는다.
-/// 지켜보는 쪽까지 함께 늦어졌으면 앱이 아니라 시험 컴퓨터가 멈춘 것으로 따로 센다.
+/// 화면 스레드가 신호에도 답하지 못하는 때가 있어, 다른 스레드에서 잠깐 세우고 직접 읽는다.
 private enum StallTrace {
     nonisolated(unsafe) private static var beat = CACurrentMediaTime()
-    nonisolated(unsafe) private static var frames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 80)
-    nonisolated(unsafe) private static var depth: Int32 = 0
     nonisolated(unsafe) private static var stalls: [Int] = []
     nonisolated(unsafe) private static var machine = 0.0
+    private static let pcs = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 80)
     private static let lock = NSLock()
 
     static func reset() { lock.withLock { stalls = []; machine = 0 } }
     static var summary: String { lock.withLock { "stalls=\(stalls)ms machine=\(Int(machine * 1000))ms" } }
 
+    /// 스레드가 지금 하는 일. 세워 둔 동안에는 메모리를 새로 잡지 않는다.
+    private static func sample(_ port: thread_t, _ low: UInt, _ high: UInt) -> String {
+        var info = thread_basic_info(), size = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / 4)
+        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { thread_info(port, thread_flavor_t(THREAD_BASIC_INFO), $0, &size) } }
+        var use = rusage(); getrusage(RUSAGE_SELF, &use)
+        var n = 0
+        #if arch(arm64)
+        var state = arm_thread_state64_t(), count = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / 4)
+        thread_suspend(port)
+        let got = withUnsafeMutablePointer(to: &state) { $0.withMemoryRebound(to: natural_t.self, capacity: Int(count)) { thread_get_state(port, ARM_THREAD_STATE64, $0, &count) } }
+        if got == KERN_SUCCESS {
+            let mask: UInt = 0x7f_ffff_ffff
+            pcs[0] = UnsafeMutableRawPointer(bitPattern: UInt(state.__pc) & mask)
+            pcs[1] = UnsafeMutableRawPointer(bitPattern: UInt(state.__lr) & mask)
+            n = 2
+            var fp = UInt(state.__fp)
+            while n < 60, fp >= low, fp + 16 <= high, fp % 8 == 0 {
+                let p = UnsafePointer<UInt>(bitPattern: fp)!
+                pcs[n] = UnsafeMutableRawPointer(bitPattern: p[1] & mask); n += 1
+                if p[0] <= fp { break }
+                fp = p[0]
+            }
+        }
+        thread_resume(port)
+        #endif
+        let states = [1: "도는 중", 2: "세워짐", 3: "기다림", 4: "커널에서 기다림", 5: "멈춤"]
+        let cpu = Double(info.user_time.seconds + info.system_time.seconds) + Double(info.user_time.microseconds + info.system_time.microseconds) / 1e6
+        var text = "-- 상태 \(states[Int(info.run_state)] ?? "?"), 쓴 CPU \(String(format: "%.2f", cpu))s, 디스크에서 읽은 쪽 \(use.ru_majflt)\n"
+        if n > 0, let names = backtrace_symbols(pcs, Int32(n)) {
+            for i in 0..<n { if let s = names[i] { text += String(cString: s) + "\n" } }
+            free(names)
+        }
+        return text
+    }
+
     static func start() {
-        let main = pthread_self()
-        _ = backtrace(frames, 1)
-        signal(SIGUSR2) { _ in StallTrace.depth = backtrace(StallTrace.frames, 80) }
+        let me = pthread_self(), port = pthread_mach_thread_np(me)
+        let high = UInt(bitPattern: pthread_get_stackaddr_np(me)), low = high - UInt(pthread_get_stacksize_np(me))
         let t = Timer(timeInterval: 0.02, repeats: true) { _ in beat = CACurrentMediaTime() }
         RunLoop.main.add(t, forMode: .common)
         let watcher = Thread {
-            let out = FileHandle(forWritingAtPath: "/tmp/shots/stall.txt") ?? {
-                FileManager.default.createFile(atPath: "/tmp/shots/stall.txt", contents: nil)
-                return FileHandle(forWritingAtPath: "/tmp/shots/stall.txt")
-            }()
-            var began: Double?, slow = 0.0, stack: [String] = [], last = CACurrentMediaTime()
+            try? FileManager.default.createDirectory(atPath: "/tmp/shots", withIntermediateDirectories: true)
+            let path = "/tmp/shots/stall.txt"
+            if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+            let out = FileHandle(forWritingAtPath: path)
+            var began: Double?, slow = 0.0, text = "", count = 0, next = 0.0, last = CACurrentMediaTime()
             while true {
                 usleep(20_000)
                 let now = CACurrentMediaTime(), over = now - last - 0.03
                 last = now
                 if over > 0.02 { slow += over; lock.withLock { machine += over } }
                 if now - beat > 0.25 {
-                    guard began == nil else { continue }
-                    began = beat; depth = 0
-                    pthread_kill(main, SIGUSR2)
-                    usleep(20_000)
-                    let n = depth
-                    if n > 0, let names = backtrace_symbols(frames, n) {
-                        stack = (0..<Int(n)).map { names[$0].map { String(cString: $0) } ?? "" }
-                        free(names)
-                    }
+                    if began == nil { began = beat; count = 0; next = 0 }
+                    // 오래 멈추면 띄엄띄엄 여러 번 본다.
+                    guard now >= next, count < 6 else { continue }
+                    text += sample(port, low, high); count += 1
                     // 이름을 찾는 데 걸린 시간은 컴퓨터가 느린 것으로 세지 않는다.
-                    last = CACurrentMediaTime()
+                    last = CACurrentMediaTime(); next = last + Double(count * count) * 0.5
                 } else {
                     if let b = began {
-                        let long = beat - b
-                        let tool = stack.contains { $0.contains("XCTAutomation") }
+                        let long = beat - b, tool = text.contains("XCTAutomation")
                         if !tool && slow < long / 3 { lock.withLock { stalls.append(Int(long * 1000)) } }
-                        let head = "STALL \(String(format: "%.2f", long))s 컴퓨터 \(String(format: "%.2f", slow))s\(tool ? " 시험도구" : "")\n"
-                        try? out?.seekToEnd(); try? out?.write(contentsOf: Data((head + stack.joined(separator: "\n") + "\n").utf8))
-                        began = nil; stack = []
+                        let head = "STALL \(String(format: "%.2f", long))s \(Date().formatted(.iso8601)) 컴퓨터 \(String(format: "%.2f", slow))s\(tool ? " 시험도구" : "")\n"
+                        try? out?.seekToEnd(); try? out?.write(contentsOf: Data((head + text).utf8))
+                        began = nil; text = ""
                     }
                     slow = 0
                 }

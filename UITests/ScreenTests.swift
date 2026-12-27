@@ -144,7 +144,7 @@ final class ScreenTests: XCTestCase {
         let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.01, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(.init(dx: 280, dy: 0))); Thread.sleep(forTimeInterval: 0.8)
         need(app.staticTexts["page-library"].firstMatch.isHittable, "있어야 할 것이 없다")
-        need(button("잠들기 전, 4곡").exists, app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: "|"))
+        need(button("잠들기 전, 4곡").waitForExistence(timeout: 3), "옮긴 곡이 세어져야 한다")
         app.swipeUp(); Thread.sleep(forTimeInterval: 0.6); shot("43-library-end")
         button("새 플레이리스트").tap(); need(app.textFields.firstMatch.waitForExistence(timeout: 3), "있어야 할 것이 없다"); shot("44-new")
         app.textFields.firstMatch.typeText("드라이브"); button("확인").tap()
@@ -190,7 +190,12 @@ final class ScreenTests: XCTestCase {
         at("library", "쓸기와 누르기 섞기"); report("섞어서 20번")
 
         // 목록을 열고 닫고, 재생 바와 재생 화면을 여닫는다.
-        for _ in 0..<5 { button("운동할 때").tap(); app.buttons["back"].tap() }
+        for _ in 0..<5 {
+            need(button("운동할 때").waitForExistence(timeout: 3), "보관함에 목록이 보여야 한다")
+            button("운동할 때").tap()
+            need(app.buttons["back"].waitForExistence(timeout: 3), "목록이 열려야 한다")
+            app.buttons["back"].tap()
+        }
         at("library", "목록 여닫기"); report("목록 여닫기 5번")
         button("운동할 때").tap(); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); app.swipeDown(velocity: .fast); report("200곡 목록 넘기기")
         tab("downloads"); at("downloads", "목록에서 바로 다른 메뉴로")
@@ -208,6 +213,25 @@ final class ScreenTests: XCTestCase {
         }
         report("돌리며 이동 4번")
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// 앱이 스스로 메뉴와 목록, 재생 화면을 오가게 두고 멈춤을 잰다. 그동안 시험 도구는 화면을 건드리지 않는다.
+    func testMenusAlone() {
+        start("-many", "-frames", "-march")
+        button("옥상의 여름, ").tap()
+        Thread.sleep(forTimeInterval: 55)
+        let mark = app.buttons["frames"]
+        for _ in 0..<20 where !((mark.value as? String) ?? "").contains("끝") { Thread.sleep(forTimeInterval: 2) }
+        let log = (mark.value as? String) ?? ""
+        for l in log.components(separatedBy: " / ") { print("MENU 혼자 \(l)") }
+        need(log.contains("끝 library"), "끝까지 돌고 보관함에 있어야 한다")
+        // 유튜브를 처음 불러오는 때를 빼고는 0.5초 넘게 멈추면 안 된다.
+        for l in log.components(separatedBy: " / ") where !l.hasPrefix("유튜브") {
+            guard let a = l.range(of: "stalls=["), let b = l.range(of: "]", range: a.upperBound..<l.endIndex) else { continue }
+            let worst = l[a.upperBound..<b.lowerBound].split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }.max() ?? 0
+            XCTAssertLessThan(worst, 500, l)
+        }
+        check("library", "혼자 돈 뒤")
     }
 
     /// 화면 가운데를 좌우로 빠르게 쓴다. 탐색에서는 영상 목록 위를 쓰는 것과 같다.
