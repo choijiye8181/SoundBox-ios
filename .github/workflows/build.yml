@@ -4,83 +4,43 @@ on:
   workflow_dispatch:
     inputs:
       simulator:
-        description: 시뮬레이터 시험과 화면 찍기도 하기
-        type: boolean
-        default: false
-permissions:
-  contents: read
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-jobs:
-  core:
-    runs-on: ubuntu-latest
-    container: swift:6.1-noble
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift test --package-path Core
-  build:
-    needs: core
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen generate
-      - name: 서명 없이 빌드
-        run: |
-          set -o pipefail
-          xcodebuild -version
-          xcodebuild build -project SoundBox.xcodeproj -scheme SoundBox \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            | tee build.log | grep -E 'error:|warning:|BUILD' || { tail -60 build.log; exit 1; }
-      - name: IPA 만들기
-        run: |
-          APP=build/Build/Products/Release-iphoneos/SoundBox.app
-          # 임시 서명을 넣어 두면 Sideloadly가 서명을 덮어쓸 자리가 확실히 생긴다.
-          codesign -f -s - "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          mkdir Payload && cp -R "$APP" Payload/
-          zip -qry SoundBox.ipa Payload
-          plutil -p Payload/SoundBox.app/Info.plist
-          # 소리 주소를 푸는 스크립트가 빠지면 저장이 되지 않는다.
-          unzip -l SoundBox.ipa | tee list.txt
-          grep -q yt_ejs_helper.js list.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SoundBox-ipa
-          path: SoundBox.ipa
-          if-no-files-found: error
-  simulator:
     if: inputs.simulator
     needs: core
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 기능
+            only: -only-testing:SoundBoxTests
+          - name: 둘러보기
+            only: -only-testing:SoundBoxUITests/ScreenTests/testTour -only-testing:SoundBoxUITests/ScreenTests/testDark
+          - name: 가로와 편집
+            only: -only-testing:SoundBoxUITests/ScreenTests/testWide -only-testing:SoundBoxUITests/ScreenTests/testListEditing
+          - name: 메뉴 이동
+            only: -only-testing:SoundBoxUITests/ScreenTests/testMenusKeepUp
+    name: 시험 (${{ matrix.name }})
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen generate
       - name: 시험
+        # LIVE를 켜면 실제 유튜브에도 한 번 접속한다. 유튜브가 빌드 서버를 막을 수 있어 그 결과는 실패로 치지 않는다.
         run: |
           set -o pipefail
           ID=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
           d=json.load(sys.stdin)['devices']
           print([x['udid'] for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][0])")
-          echo "ID=$ID" >> "$GITHUB_ENV"
-          xcodebuild test -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            | tee test.log | grep -E 'error:|Test Case|TEST|MENU ' || { tail -60 test.log; exit 1; }
-      - name: 실제 유튜브 자막과 저장 확인
-        if: success() || failure()
-        # 유튜브가 빌드 서버의 접속을 막을 수 있어 결과만 남긴다.
-        continue-on-error: true
-        run: |
-          TEST_RUNNER_LIVE=1 xcodebuild test-without-building -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
-            -derivedDataPath build -only-testing:SoundBoxTests/LiveTests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E 'error:|LIVE |Test Case'
+          xcrun simctl boot "$ID"
+          TEST_RUNNER_LIVE=1 xcodebuild test -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
+            -derivedDataPath build ${{ matrix.only }} CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | tee test.log | grep -E 'error:|Test Case|TEST|MENU |LIVE ' || { tail -60 test.log; exit 1; }
       - name: 화면 보기
         if: success() || failure()
         run: |
           for f in /tmp/shots/*.png; do
+            [ -f "$f" ] || continue
             sips -s format jpeg -s formatOptions 45 -Z 760 "$f" --out s.jpg >/dev/null
             echo "SHOT $(basename "$f" .png) $(base64 -i s.jpg | tr -d '\n')"
           done

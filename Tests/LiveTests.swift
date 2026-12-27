@@ -9,21 +9,21 @@ final class LiveTests: XCTestCase {
 
     func testCaptions() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
-        let l = try await Captions.fetch(id) { print("LIVE \($0)") }
-        print("LIVE 자막 \(l?.lines.count ?? 0)줄")
-        XCTAssertNotNil(l)
+        do { print("LIVE 자막 \(try await Captions.fetch(id) { print("LIVE \($0)") }?.lines.count ?? 0)줄") }
+        catch { print("LIVE 자막 실패 \(Downloads.detail(error))") }
     }
 
     func testAudio() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
-        let s = try await AudioSaver.findAudio(id: id) { print("LIVE \($0)") }
-        print("LIVE 소리 \(s.averageBitrate ?? 0)")
+        do { print("LIVE 소리 \(try await AudioSaver.findAudio(id: id) { print("LIVE \($0)") }.averageBitrate ?? 0)") }
+        catch { print("LIVE 소리 실패 \(Downloads.detail(error))") }
     }
 
     func testLyricsSearch() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
-        let hits = try await LyricsSearch.find(title: "Yesterday", artist: "The Beatles", duration: 125)
-        print("LIVE 가사 찾기 \(hits.count)개, 첫 결과 길이 \(hits.first?.duration ?? 0)")
-        XCTAssertFalse(hits.isEmpty)
+        do {
+            let hits = try await LyricsSearch.find(title: "Yesterday", artist: "The Beatles", duration: 125)
+            print("LIVE 가사 찾기 \(hits.count)개, 첫 결과 길이 \(hits.first?.duration ?? 0)")
+        } catch { print("LIVE 가사 찾기 실패 \(Downloads.detail(error))") }
     }
 }

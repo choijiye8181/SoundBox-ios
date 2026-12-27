@@ -87,8 +87,12 @@ private struct FrameLabel: View {
 private final class FrameMeter: NSObject {
     private(set) var text = "-"
     @ObservationIgnored private var link: CADisplayLink?
-    @ObservationIgnored private var last = 0.0, worst = 0.0, shown = 0.0
-    @ObservationIgnored private var total = 0, late = 0, stuck = 0
+    @ObservationIgnored private var last = 0.0
+    @ObservationIgnored private var worst = 0.0
+    @ObservationIgnored private var shown = 0.0
+    @ObservationIgnored private var total = 0
+    @ObservationIgnored private var late = 0
+    @ObservationIgnored private var stuck = 0
 
     func start() {
         guard link == nil else { return }
