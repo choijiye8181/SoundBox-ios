@@ -85,7 +85,7 @@ jobs:
           xcrun simctl spawn "$ID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           TEST_RUNNER_LIVE=1 xcodebuild test -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
             -derivedDataPath build ${{ matrix.only }} -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | tee test.log | grep -E 'error:|Test Case|TEST|MENU |LIVE ' || { tail -60 test.log; exit 1; }
+            | tee test.log | grep --line-buffered -E 'error:|Test Case|TEST|MENU |LIVE ' || { tail -60 test.log; exit 1; }
       - name: 화면 보기
         if: success() || failure()
         run: |

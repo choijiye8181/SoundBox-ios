@@ -8,7 +8,8 @@ final class Browser: NSObject {
     /// 지금 보고 있는 영상
     private(set) var video: String?
     private(set) var canGoBack = false
-    private(set) var loading = false
+    /// 불러오는 정도. 다 불러오면 nil
+    private(set) var progress: Double?
     private(set) var problem: String?
     /// 한 번이라도 탐색을 열었을 때만 유튜브를 불러온다.
     private(set) var web: WKWebView?
@@ -39,7 +40,8 @@ final class Browser: NSObject {
         watching = [
             w.observe(\.url) { [weak self] w, _ in MainActor.assumeIsolated { self?.video = w.url.flatMap { VideoURL.videoID(in: $0.absoluteString) } } },
             w.observe(\.canGoBack) { [weak self] w, _ in MainActor.assumeIsolated { self?.canGoBack = w.canGoBack } },
-            w.observe(\.isLoading) { [weak self] w, _ in MainActor.assumeIsolated { self?.loading = w.isLoading } },
+            w.observe(\.isLoading) { [weak self] w, _ in MainActor.assumeIsolated { self?.progress = w.isLoading ? w.estimatedProgress : nil } },
+            w.observe(\.estimatedProgress) { [weak self] w, _ in MainActor.assumeIsolated { self?.progress = w.isLoading ? w.estimatedProgress : nil } },
         ]
         web = w
         Task {
@@ -251,7 +253,7 @@ struct BrowsePage: View {
                 .padding(.leading, 14).padding(.trailing, 8).frame(height: 44).background(Color.soft, in: Capsule())
             }
             .padding(.leading, 4).padding(.trailing, 12).padding(.vertical, 6)
-            .overlay(alignment: .bottom) { if browser.loading { ProgressView().progressViewStyle(.linear).tint(Color.accent) } }
+            .overlay(alignment: .bottom) { if let p = browser.progress { ProgressView(value: min(1, p)).tint(Color.accent) } }
             ZStack {
                 if let web = browser.web { WebBox(web: web) } else { Color.clear }
                 if let p = browser.problem {
