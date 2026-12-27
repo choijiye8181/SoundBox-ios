@@ -127,6 +127,8 @@ final class Browser: NSObject {
       var initial;
       try { Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: function () { return initial; }, set: function (v) { initial = prune(v); } }); } catch (e) {}
       var CSS = 'ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,ytm-companion-ad-renderer,ytm-companion-slot,ad-slot-renderer,ytm-ad-slot-renderer,ytm-promoted-sparkles-text-search-renderer,.ytp-ad-overlay-container,.ytp-ad-message-container{display:none!important}' +
+        // 유튜브의 아래 메뉴는 앱의 메뉴에 가려 누를 수 없으므로 감춘다. 홈은 위쪽 로고로 간다.
+        'ytm-pivot-bar-renderer{display:none!important}' +
         'a,img{-webkit-touch-callout:none!important}';
       function style() {
         if (document.getElementById('soundbox-css') || !document.documentElement) return;

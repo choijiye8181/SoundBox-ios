@@ -13,7 +13,7 @@ final class ScreenTests: XCTestCase {
     private func start(_ more: String...) {
         app.launchArguments = ["-demo", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"] + more
         app.launch()
-        XCTAssertTrue(app.buttons["tab-library"].waitForExistence(timeout: 20))
+        need(app.buttons["tab-library"].waitForExistence(timeout: 20), "있어야 할 것이 없다")
     }
 
     private func shot(_ name: String) {
@@ -28,20 +28,22 @@ final class ScreenTests: XCTestCase {
     /// 메뉴 표시와 실제로 보이는 화면이 같은지 본다.
     private func check(_ t: String, _ when: String) {
         Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertTrue(app.buttons["tab-\(t)"].isSelected, "\(when): \(t) 메뉴가 켜져 있어야 한다")
+        need(app.buttons["tab-\(t)"].isSelected, "\(when): \(t) 메뉴가 켜져 있어야 한다")
         let page = t == "browse" ? app.textFields.firstMatch : app.staticTexts["page-\(t)"].firstMatch
-        XCTAssertTrue(page.exists && page.isHittable && page.frame.minX >= 0 && page.frame.maxX <= app.windows.firstMatch.frame.maxX, "\(when): \(t) 화면이 보여야 한다")
+        let there = page.waitForExistence(timeout: 3), width = app.windows.firstMatch.frame.width
+        need(there && page.isHittable && page.frame.minX >= 0 && page.frame.maxX <= width, "\(when): \(t) 화면이 보여야 한다. 있음 \(there), 자리 \(there ? "\(page.frame)" : "-")")
     }
 
     private var failures = 0
-    /// 실패한 순간의 화면을 남긴다.
-    override func record(_ issue: XCTIssue) {
+    /// 틀리면 그 순간의 화면도 남긴다.
+    private func need(_ ok: Bool, _ what: String, line: UInt = #line) {
+        guard !ok else { return }
         failures += 1
         if failures < 6 {
-            let file = "fail-\(name.filter(\.isLetter).suffix(12))-\(failures)"
+            let file = "fail-\(name.filter(\.isLetter).suffix(8))-\(failures)"
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "/tmp/shots/\(file).png"))
         }
-        super.record(issue)
+        XCTFail(what, line: line)
     }
 
     // MARK: 화면 둘러보기
@@ -55,18 +57,18 @@ final class ScreenTests: XCTestCase {
         button("검색 닫기").tap()
         button("플레이리스트 더보기").tap(); button("여러 곡 선택").tap(); Thread.sleep(forTimeInterval: 0.6)
         button("늦은 버스, ").tap(); button("파도 소리만, ").tap()
-        XCTAssertTrue(app.staticTexts["2곡 선택"].exists)
+        need(app.staticTexts["2곡 선택"].exists, "있어야 할 것이 없다")
         shot("05-select")
         button("완료").tap()
         button("옥상의 여름, ").tap(); Thread.sleep(forTimeInterval: 1)
         app.buttons["circle"].tap()
-        XCTAssertTrue(app.buttons["open-player"].waitForExistence(timeout: 3), "원을 누르면 재생 바가 나와야 한다")
+        need(app.buttons["open-player"].waitForExistence(timeout: 3), "원을 누르면 재생 바가 나와야 한다")
         shot("06-bar")
         app.buttons["open-player"].tap(); Thread.sleep(forTimeInterval: 1); shot("07-player")
-        XCTAssertTrue(app.buttons["play"].exists)
+        need(app.buttons["play"].exists, "있어야 할 것이 없다")
         button("재생 순서").tap(); shot("08-queue"); close()
         button("취침 타이머").tap(); shot("09-sleep"); button("타이머 시작").tap(); Thread.sleep(forTimeInterval: 1)
-        XCTAssertTrue(button("29:5").exists || button("30:0").exists, "남은 시간이 보여야 한다")
+        need(button("29:5").exists || button("30:0").exists, "남은 시간이 보여야 한다")
         button("소리 맞추기").tap(); shot("10-sound"); close()
         button("가사 수정").tap(); shot("11-lyrics-menu")
         button("직접 편집").tap(); Thread.sleep(forTimeInterval: 0.8); shot("12-lyrics-edit")
@@ -75,9 +77,9 @@ final class ScreenTests: XCTestCase {
         button("곡 메뉴").tap(); shot("14-track-menu")
         button("제목과 가수 고치기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("15-edit"); button("취소").tap(); Thread.sleep(forTimeInterval: 0.6)
         pullPlayer()
-        XCTAssertFalse(app.buttons["play"].exists, "쓸어내리면 재생 화면이 작아져야 한다")
+        need(!app.buttons["play"].exists, "쓸어내리면 재생 화면이 작아져야 한다")
         tab("settings"); check("settings", "둘러보기"); shot("16-settings"); app.swipeUp(); shot("16-settings2")
-        XCTAssertFalse(app.buttons["back"].exists, "다른 메뉴로 가면 목록에서 나와야 한다")
+        need(!app.buttons["back"].exists, "다른 메뉴로 가면 목록에서 나와야 한다")
         tab("downloads"); check("downloads", "둘러보기"); shot("17-downloads")
         tab("browse"); check("browse", "둘러보기"); Thread.sleep(forTimeInterval: 12); shot("18-browse")
         search("Me at the zoo")
@@ -93,7 +95,7 @@ final class ScreenTests: XCTestCase {
     private func search(_ s: String) {
         let f = app.textFields["유튜브 검색 또는 링크 붙여넣기"]
         f.tap(); f.typeText("https://youtu.be/jNQXAC9IVRw\n"); Thread.sleep(forTimeInterval: 10)
-        XCTAssertTrue(button("‘운동할 때’에 저장").exists, "영상을 열면 저장 버튼이 나와야 한다")
+        need(button("‘운동할 때’에 저장").exists, "영상을 열면 저장 버튼이 나와야 한다")
     }
 
     func testDark() {
@@ -115,7 +117,7 @@ final class ScreenTests: XCTestCase {
         app.buttons["open-player"].tap(); Thread.sleep(forTimeInterval: 1); shot("33-wide-player")
         let at = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.12))
         at.press(forDuration: 0.05, thenDragTo: at.withOffset(.init(dx: 0, dy: 200))); Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertFalse(app.buttons["play"].exists, "가로에서도 제목을 쓸어내리면 작아져야 한다")
+        need(!app.buttons["play"].exists, "가로에서도 제목을 쓸어내리면 작아져야 한다")
         for t in ["browse", "downloads", "settings"] { tab(t); check(t, "가로") }
         shot("34-wide-settings")
         XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 1.5)
@@ -128,25 +130,25 @@ final class ScreenTests: XCTestCase {
     func testListEditing() {
         start()
         button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertTrue(app.staticTexts["7곡 · 7분"].exists)
+        need(app.staticTexts["7곡 · 7분"].exists, "있어야 할 것이 없다")
         button("달리기 좋은 밤, ").swipeLeft(); shot("40-swipe")
         button("빼기").tap()
-        XCTAssertTrue(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3))
+        need(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3), "있어야 할 것이 없다")
         shot("41-undo")
         button("되돌리기").tap()
-        XCTAssertTrue(app.staticTexts["7곡 · 7분"].waitForExistence(timeout: 3))
+        need(app.staticTexts["7곡 · 7분"].waitForExistence(timeout: 3), "있어야 할 것이 없다")
         button("달리기 좋은 밤, ").swipeLeft(); button("옮기기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("42-move")
         button("잠들기 전").tap()
-        XCTAssertTrue(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3))
+        need(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3), "있어야 할 것이 없다")
         // 왼쪽 끝에서 밀어 보관함으로
         let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.01, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(.init(dx: 280, dy: 0))); Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(app.staticTexts["page-library"].firstMatch.isHittable)
-        XCTAssertTrue(button("잠들기 전, 4곡").exists, app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: "|"))
+        need(app.staticTexts["page-library"].firstMatch.isHittable, "있어야 할 것이 없다")
+        need(button("잠들기 전, 4곡").exists, app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: "|"))
         app.swipeUp(); Thread.sleep(forTimeInterval: 0.6); shot("43-library-end")
-        button("새 플레이리스트").tap(); XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 3)); shot("44-new")
+        button("새 플레이리스트").tap(); need(app.textFields.firstMatch.waitForExistence(timeout: 3), "있어야 할 것이 없다"); shot("44-new")
         app.textFields.firstMatch.typeText("드라이브"); button("확인").tap()
-        app.swipeDown(); XCTAssertTrue(button("드라이브").waitForExistence(timeout: 3)); shot("45-made")
+        app.swipeDown(); need(button("드라이브").waitForExistence(timeout: 3), "있어야 할 것이 없다"); shot("45-made")
     }
 
     // MARK: 메뉴 이동

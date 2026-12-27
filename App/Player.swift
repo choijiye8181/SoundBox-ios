@@ -28,6 +28,7 @@ final class Player {
     @ObservationIgnored private var token = 0
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var resume = false
+    @ObservationIgnored private var faded = false
     @ObservationIgnored private var saved = Date.distantPast
     /// 앱이 소리를 낼 때 유튜브 영상을 멈추게 한다.
     @ObservationIgnored var onPlay: (() -> Void)?
@@ -159,7 +160,7 @@ final class Player {
     private func halt() {
         token += 1; playing = false
         node.stop(); engine.stop()
-        engine.mainMixerNode.outputVolume = 1
+        unfade()
         timer?.invalidate(); timer = nil
     }
 
@@ -187,12 +188,18 @@ final class Player {
         if case .at(let end) = sleep {
             let left = end.timeIntervalSinceNow
             if left <= 0 { sleep = nil; halt(); save(); publish(); return }
-            engine.mainMixerNode.outputVolume = Float(min(1, left / 10))
+            if left < 10 { faded = true; engine.mainMixerNode.outputVolume = Float(left / 10) }
         }
         if -saved.timeIntervalSinceNow > 10 { save() }
     }
 
-    func setSleep(_ s: Sleep?) { sleep = s; engine.mainMixerNode.outputVolume = 1 }
+    func setSleep(_ s: Sleep?) { sleep = s; unfade() }
+
+    /// 소리 장치를 준비하는 데 시간이 걸리므로, 실제로 소리를 줄였을 때만 되돌린다.
+    private func unfade() {
+        guard faded else { return }
+        faded = false; engine.mainMixerNode.outputVolume = 1
+    }
 
     // MARK: 소리 맞추기
 

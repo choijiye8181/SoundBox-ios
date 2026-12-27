@@ -19,7 +19,7 @@ struct LibraryPage: View {
                         IconButton(symbol: "plus", label: "추가") { nav.sheet = .add }
                         IconButton(symbol: "slider.horizontal.3", label: "소리 맞추기") { nav.sheet = .sound }.padding(.trailing, -10)
                     }
-                    .padding(.top, 6).padding(.bottom, 6)
+                    .padding(.top, 6).padding(.bottom, 12)
                     LazyVGrid(columns: [GridItem(.fixed(size), spacing: 14), GridItem(.fixed(size))], alignment: .leading, spacing: 12) {
                         tile("전체 곡", all, size, mosaic: true) { nav.enter(nil) }
                         ForEach(library.playlists) { p in

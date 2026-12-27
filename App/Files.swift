@@ -27,9 +27,8 @@ enum Files {
     private static let line = DispatchQueue(label: "files")
 
     /// 화면이 멈추지 않게 뒤에서 순서대로 쓴다.
-    static func write<T: Encodable>(_ value: T, to url: URL) {
-        guard let d = try? JSONEncoder().encode(value) else { return }
-        line.async { try? d.write(to: url, options: .atomic) }
+    static func write<T: Encodable & Sendable>(_ value: T, to url: URL) {
+        line.async { try? JSONEncoder().encode(value).write(to: url, options: .atomic) }
     }
 
     static func flush() { line.sync {} }

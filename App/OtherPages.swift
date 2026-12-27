@@ -128,7 +128,7 @@ struct SettingsPage: View {
     private func size(_ b: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file) }
 
     private func head(_ t: String, first: Bool = false) -> some View {
-        Text(t).font(.ui(14, .bold)).foregroundStyle(Color.accent).padding(.top, first ? 8 : 26).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+        Text(t).font(.ui(14, .bold)).foregroundStyle(Color.accent).padding(.top, first ? 16 : 26).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
     }
 
     private func plain<V: View>(_ t: String, _ sub: String?, @ViewBuilder _ right: () -> V) -> some View {
