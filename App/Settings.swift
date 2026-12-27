@@ -1,0 +1,47 @@
+import SwiftUI
+
+enum Tab: String, CaseIterable, Identifiable {
+    case library, browse, downloads, settings
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .library: "보관함"; case .browse: "탐색"; case .downloads: "다운로드"; case .settings: "설정" }
+    }
+    var symbol: String {
+        switch self { case .library: "books.vertical"; case .browse: "magnifyingglass"; case .downloads: "arrow.down.to.line"; case .settings: "gearshape" }
+    }
+}
+
+@MainActor @Observable
+final class AppSettings {
+    var wifiOnly: Bool { didSet { put(wifiOnly, "wifiOnly") } }
+    /// 저장할 플레이리스트. 비어 있으면 전체 곡에만 넣는다.
+    var saveTo: String { didSet { put(saveTo, "saveTo") } }
+    var loudOn: Bool { didSet { put(loudOn, "loudOn") } }
+    /// 기준 크기(LUFS). 작게 -18, 보통 -14, 크게 -11
+    var loudTarget: Double { didSet { put(loudTarget, "loudTarget") } }
+    var remember: Bool { didSet { put(remember, "remember") } }
+    var sleepMinutes: Int { didSet { put(sleepMinutes, "sleepMinutes") } }
+    var startTab: Tab { didSet { put(startTab.rawValue, "startTab") } }
+    var lyricsOn: Bool { didSet { put(lyricsOn, "lyricsOn") } }
+    var lyricsScale: Double { didSet { put(lyricsScale, "lyricsScale") } }
+
+    @ObservationIgnored private let store: UserDefaults
+    private func put(_ v: Any, _ k: String) { store.set(v, forKey: k) }
+
+    init(_ store: UserDefaults = .standard) {
+        self.store = store
+        store.register(defaults: ["wifiOnly": true, "loudOn": true, "loudTarget": -14.0, "remember": true, "sleepMinutes": 30, "lyricsOn": true, "lyricsScale": 1.0])
+        wifiOnly = store.bool(forKey: "wifiOnly")
+        saveTo = store.string(forKey: "saveTo") ?? ""
+        loudOn = store.bool(forKey: "loudOn")
+        loudTarget = store.double(forKey: "loudTarget")
+        remember = store.bool(forKey: "remember")
+        sleepMinutes = store.integer(forKey: "sleepMinutes")
+        startTab = Tab(rawValue: store.string(forKey: "startTab") ?? "") ?? .browse
+        lyricsOn = store.bool(forKey: "lyricsOn")
+        lyricsScale = store.double(forKey: "lyricsScale")
+    }
+
+    static let targets: [(Double, String)] = [(-18, "작게"), (-14, "보통"), (-11, "크게")]
+    static let minutes = [15, 30, 45, 60, 90]
+}

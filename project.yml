@@ -13,8 +13,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
   SoundBox:
@@ -37,7 +37,7 @@ targets:
         CFBundleDevelopmentRegion: ko
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # 저장한 파일을 파일 앱에서도 볼 수 있게 한다.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -50,10 +50,19 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+  SoundBoxUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SoundBox
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   SoundBox:
     build:
       targets:
         SoundBox: all
     test:
-      targets: [SoundBoxTests]
+      targets: [SoundBoxTests, SoundBoxUITests]

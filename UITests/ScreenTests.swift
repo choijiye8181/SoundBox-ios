@@ -1,0 +1,198 @@
+import XCTest
+
+@MainActor
+final class ScreenTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.appearance = .light
+        try? FileManager.default.createDirectory(atPath: "/tmp/shots", withIntermediateDirectories: true)
+    }
+
+    private func start(_ more: String...) {
+        app.launchArguments = ["-demo", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"] + more
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-library"].waitForExistence(timeout: 20))
+    }
+
+    private func shot(_ name: String) {
+        Thread.sleep(forTimeInterval: 0.7)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: "/tmp/shots/\(name).png"))
+    }
+
+    private func tab(_ name: String) { app.buttons["tab-\(name)"].tap() }
+    private func button(_ start: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch }
+    private func close() { button("닫기").tap(); Thread.sleep(forTimeInterval: 0.6) }
+
+    // MARK: 화면 둘러보기
+
+    func testTour() {
+        start()
+        shot("01-library")
+        button("운동할 때").tap(); shot("02-list")
+        button("플레이리스트 더보기").tap(); shot("03-list-menu")
+        button("검색과 정렬").tap(); Thread.sleep(forTimeInterval: 1); shot("04-search")
+        button("검색 닫기").tap()
+        button("플레이리스트 더보기").tap(); button("여러 곡 선택").tap(); Thread.sleep(forTimeInterval: 0.6)
+        app.staticTexts["늦은 버스"].firstMatch.tap(); app.staticTexts["파도 소리만"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["2곡 선택"].exists)
+        shot("05-select")
+        button("완료").tap()
+        app.staticTexts["옥상의 여름"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1)
+        app.buttons["circle"].tap()
+        XCTAssertTrue(app.buttons["open-player"].waitForExistence(timeout: 3), "원을 누르면 재생 바가 나와야 한다")
+        shot("06-bar")
+        app.buttons["open-player"].tap(); Thread.sleep(forTimeInterval: 1); shot("07-player")
+        XCTAssertTrue(app.buttons["play"].exists)
+        button("재생 순서").tap(); shot("08-queue"); close()
+        button("취침 타이머").tap(); shot("09-sleep"); button("타이머 시작").tap(); Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(button("29:5").exists || button("30:0").exists, "남은 시간이 보여야 한다")
+        button("소리 맞추기").tap(); shot("10-sound"); close()
+        button("가사 수정").tap(); shot("11-lyrics-menu")
+        button("직접 편집").tap(); Thread.sleep(forTimeInterval: 0.8); shot("12-lyrics-edit")
+        button("0.5초 느리게").tap(); button("저장").tap(); Thread.sleep(forTimeInterval: 0.8)
+        button("가사 켜짐").tap(); shot("13-player-cover")
+        button("곡 메뉴").tap(); shot("14-track-menu")
+        button("제목과 가수 고치기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("15-edit"); button("취소").tap(); Thread.sleep(forTimeInterval: 0.6)
+        pullPlayer()
+        XCTAssertFalse(app.buttons["play"].exists, "쓸어내리면 재생 화면이 작아져야 한다")
+        tab("settings"); shot("16-settings")
+        XCTAssertFalse(app.buttons["back"].exists, "다른 메뉴로 가면 목록에서 나와야 한다")
+        tab("downloads"); shot("17-downloads")
+        tab("browse"); Thread.sleep(forTimeInterval: 12); shot("18-browse")
+        search("Me at the zoo")
+        shot("19-browse-video")
+    }
+
+    private func pullPlayer() {
+        let at = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.09))
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(.init(dx: 0, dy: 240)))
+        Thread.sleep(forTimeInterval: 0.8)
+    }
+
+    private func search(_ s: String) {
+        let f = app.textFields["유튜브 검색 또는 링크 붙여넣기"]
+        f.tap(); f.typeText("https://youtu.be/jNQXAC9IVRw\n"); Thread.sleep(forTimeInterval: 10)
+        XCTAssertTrue(button("‘운동할 때’에 저장").exists, "영상을 열면 저장 버튼이 나와야 한다")
+    }
+
+    func testDark() {
+        XCUIDevice.shared.appearance = .dark
+        start()
+        shot("20-dark-library")
+        app.staticTexts["달리기 좋은 밤"].firstMatch.tap(); app.buttons["circle"].tap(); shot("21-dark-bar")
+        app.buttons["open-player"].tap(); Thread.sleep(forTimeInterval: 1); shot("22-dark-player")
+        button("작게 보기").tap(); Thread.sleep(forTimeInterval: 0.6)
+        tab("settings"); shot("23-dark-settings")
+        XCUIDevice.shared.appearance = .light
+    }
+
+    func testWide() {
+        start()
+        app.staticTexts["옥상의 여름"].firstMatch.tap()
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
+        shot("30-wide-library")
+        button("운동할 때").tap(); shot("31-wide-list")
+        app.buttons["circle"].tap(); shot("32-wide-bar")
+        app.buttons["open-player"].tap(); Thread.sleep(forTimeInterval: 1); shot("33-wide-player")
+        let at = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.65, dy: 0.12))
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(.init(dx: 0, dy: 200))); Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertFalse(app.buttons["play"].exists, "가로에서도 제목을 쓸어내리면 작아져야 한다")
+        for t in ["browse", "downloads", "settings"] { tab(t); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(app.buttons["tab-\(t)"].isSelected) }
+        shot("34-wide-settings")
+        XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(app.buttons["tab-settings"].isSelected, "돌려도 보던 메뉴에 있어야 한다")
+        XCTAssertTrue(app.staticTexts["설정"].firstMatch.isHittable)
+        shot("35-back-to-tall")
+    }
+
+    // MARK: 기능
+
+    func testListEditing() {
+        start()
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertTrue(app.staticTexts["7곡 · 7분"].exists)
+        app.staticTexts["달리기 좋은 밤"].firstMatch.swipeLeft(); shot("40-swipe")
+        button("빼기").tap()
+        XCTAssertTrue(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3))
+        shot("41-undo")
+        button("되돌리기").tap()
+        XCTAssertTrue(app.staticTexts["7곡 · 7분"].waitForExistence(timeout: 3))
+        app.staticTexts["달리기 좋은 밤"].firstMatch.swipeLeft(); button("옮기기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("42-move")
+        button("잠들기 전").tap()
+        XCTAssertTrue(app.staticTexts["6곡 · 6분"].waitForExistence(timeout: 3))
+        // 왼쪽 끝에서 밀어 보관함으로
+        let edge = app.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.01, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(.init(dx: 280, dy: 0))); Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(app.staticTexts["보관함"].firstMatch.isHittable)
+        XCTAssertTrue(button("잠들기 전, 4곡").exists, app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: "|"))
+        button("새 플레이리스트").tap()
+        app.textFields.firstMatch.typeText("드라이브"); button("확인").tap()
+        XCTAssertTrue(button("드라이브").waitForExistence(timeout: 3))
+    }
+
+    // MARK: 메뉴 이동
+
+    /// 곡이 300개일 때 메뉴를 쉬지 않고 오가며, 엉뚱한 화면에 멈추거나 끊기는지 본다.
+    func testMenusKeepUp() {
+        start("-many", "-frames")
+        let titles = ["library": "보관함", "browse": "", "downloads": "다운로드", "settings": "설정"]
+        let order = ["library", "browse", "downloads", "settings"]
+        func at(_ t: String, _ when: String) {
+            Thread.sleep(forTimeInterval: 0.6)
+            XCTAssertTrue(app.buttons["tab-\(t)"].isSelected, "\(when): \(t) 메뉴가 켜져 있어야 한다")
+            if t == "browse" { XCTAssertTrue(app.textFields["유튜브 검색 또는 링크 붙여넣기"].isHittable, "\(when): 탐색이 보여야 한다") }
+            else { XCTAssertTrue(app.staticTexts[titles[t]!].firstMatch.isHittable, "\(when): \(t) 화면이 보여야 한다") }
+        }
+        func report(_ name: String) {
+            Thread.sleep(forTimeInterval: 0.7)
+            print("MENU \(name): \(app.buttons["frames"].label)")
+            app.buttons["frames"].tap()
+        }
+        app.staticTexts["옥상의 여름"].firstMatch.tap()
+        // 유튜브를 처음 불러오는 때는 따로 잰다.
+        app.buttons["frames"].tap()
+        tab("browse"); Thread.sleep(forTimeInterval: 10); at("browse", "처음 열기"); report("유튜브 처음 열기")
+
+        for _ in 0..<5 { for t in order { tab(t) } }
+        at("settings", "눌러서 이동"); report("눌러서 20번")
+        for t in ["library", "settings", "browse", "library", "downloads", "library"] { tab(t) }
+        at("library", "건너뛰어 이동"); report("건너뛰기 6번")
+
+        for _ in 0..<4 {
+            for _ in 0..<3 { sweep(-1) }
+            at("settings", "왼쪽으로 쓸기")
+            for _ in 0..<3 { sweep(1) }
+            at("library", "오른쪽으로 쓸기")
+        }
+        report("쓸어서 24번")
+        sweep(1); at("library", "끝에서 더 쓸기")
+
+        // 쓸어 넘기는 도중에 다른 메뉴를 누른다.
+        for _ in 0..<5 { sweep(-1); tab("settings"); sweep(1); tab("library") }
+        at("library", "쓸기와 누르기 섞기"); report("섞어서 20번")
+
+        // 목록을 열고 닫고, 재생 바와 재생 화면을 여닫는다.
+        for _ in 0..<5 { button("운동할 때").tap(); app.buttons["back"].tap() }
+        at("library", "목록 여닫기"); report("목록 여닫기 5번")
+        button("운동할 때").tap(); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); app.swipeDown(velocity: .fast); report("200곡 목록 넘기기")
+        tab("downloads"); at("downloads", "목록에서 바로 다른 메뉴로")
+        for _ in 0..<4 { app.buttons["circle"].tap(); app.buttons["open-player"].tap(); button("작게 보기").tap() }
+        at("downloads", "재생 화면 여닫기"); report("재생 화면 여닫기 4번")
+        // 화면을 돌리면서 옮긴다.
+        for (o, t) in [(UIDeviceOrientation.landscapeLeft, "library"), (.portrait, "browse"), (.landscapeRight, "settings"), (.portrait, "downloads")] {
+            XCUIDevice.shared.orientation = o; tab(t); Thread.sleep(forTimeInterval: 1); at(t, "돌리면서 이동")
+        }
+        report("돌리며 이동 4번")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// 화면 가운데를 좌우로 빠르게 쓴다. 탐색에서는 영상 목록 위를 쓰는 것과 같다.
+    private func sweep(_ way: CGFloat) {
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: .init(dx: way < 0 ? 0.8 : 0.2, dy: 0.55))
+            .press(forDuration: 0.01, thenDragTo: w.coordinate(withNormalizedOffset: .init(dx: way < 0 ? 0.2 : 0.8, dy: 0.55)), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+}

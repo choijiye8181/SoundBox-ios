@@ -12,8 +12,6 @@ struct VideoInfo {
 enum AudioSaver {
     typealias Log = @Sendable (String) async -> Void
 
-    static var folder: URL { URL.documentsDirectory }
-
     // MARK: 찾기
 
     static func info(id: String) async throws -> VideoInfo {
@@ -127,11 +125,30 @@ enum AudioSaver {
             guard let url = URL(string: "https://i.ytimg.com/vi/\(id)/\(name).jpg"),
                   let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data)?.cgImage else { continue }
-            let side = min(image.width, image.height)
-            let square = CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)
-            if let cut = image.cropping(to: square) { return UIImage(cgImage: cut).jpegData(compressionQuality: 0.9) }
+            if let cut = square(image) { return cut }
         }
         return nil
+    }
+
+    static func square(_ data: Data) -> Data? { UIImage(data: data)?.cgImage.flatMap(square) }
+
+    private static func square(_ image: CGImage) -> Data? {
+        let side = min(image.width, image.height)
+        let box = CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)
+        return image.cropping(to: box).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.9) }
+    }
+
+    // MARK: 소리 크기
+
+    static func measure(_ url: URL) -> Measured? {
+        guard let file = try? AVAudioFile(forReading: url),
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65536) else { return nil }
+        let channels = Int(file.processingFormat.channelCount)
+        var meter = LoudnessMeter(rate: file.processingFormat.sampleRate, channels: channels)
+        while file.framePosition < file.length, (try? file.read(into: buffer)) != nil, buffer.frameLength > 0, let d = buffer.floatChannelData {
+            meter.add((0..<channels).map { UnsafeBufferPointer(start: d[$0], count: Int(buffer.frameLength)) })
+        }
+        return meter.measured
     }
 
     @discardableResult
