@@ -82,13 +82,19 @@ jobs:
           import json,sys
           d=json.load(sys.stdin)['devices']
           print([x['udid'] for k in d if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][0])")
+          # 컴파일을 먼저 끝낸다. 가상 아이폰과 함께 돌리면 컴퓨터가 느려져 앱이 멈춘 것처럼 보인다.
+          xcodebuild build-for-testing -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E 'error:' build.log; tail -30 build.log; exit 1; }
           xcrun simctl bootstatus "$ID" -b
           # 처음 글자를 칠 때 나오는 자판 안내가 화면을 가리지 않게 한다.
           xcrun simctl spawn "$ID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           # 시험 컴퓨터가 얼마나 바쁜지도 적어, 앱이 멈춘 것과 가려낸다.
           mkdir -p /tmp/shots
           (while sleep 10; do echo "SYS $(date -u +%T) $(sysctl -n vm.loadavg vm.swapusage | tr '\n' ' ') $(memory_pressure -Q | tail -1)"; done >> /tmp/shots/sys.txt) &
-          TEST_RUNNER_LIVE=1 xcodebuild test -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
+          # 처음 켜진 뒤의 정리 작업이 가라앉을 때까지 길어야 5분 기다린다.
+          for i in $(seq 1 60); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$L" -lt 12 ] && break; sleep 5; done
+          echo "TEST 시작 부하 $L, $((i * 5))초 기다림"
+          TEST_RUNNER_LIVE=1 xcodebuild test-without-building -project SoundBox.xcodeproj -scheme SoundBox -destination "id=$ID" \
             -derivedDataPath build ${{ matrix.only }} -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 CODE_SIGNING_ALLOWED=NO 2>&1 \
             | tee test.log | grep --line-buffered -E 'error:|Test Case|TEST|MENU |LIVE ' || { tail -60 test.log; exit 1; }
       - name: 화면 보기

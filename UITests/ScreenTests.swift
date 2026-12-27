@@ -218,7 +218,6 @@ final class ScreenTests: XCTestCase {
     /// 앱이 스스로 메뉴와 목록, 재생 화면을 오가게 두고 멈춤을 잰다. 그동안 시험 도구는 화면을 건드리지 않는다.
     func testMenusAlone() {
         start("-many", "-frames", "-march")
-        button("옥상의 여름, ").tap()
         Thread.sleep(forTimeInterval: 55)
         let mark = app.buttons["frames"]
         for _ in 0..<20 where !((mark.value as? String) ?? "").contains("끝") { Thread.sleep(forTimeInterval: 2) }

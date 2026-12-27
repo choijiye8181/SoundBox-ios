@@ -87,6 +87,8 @@ enum Demo {
 
 private struct FrameLabel: View {
     @Environment(Nav.self) private var nav
+    @Environment(Player.self) private var player
+    @Environment(Library.self) private var library
     @State private var meter = FrameMeter()
     @State private var marching = "-"
     var body: some View {
@@ -106,6 +108,7 @@ private struct FrameLabel: View {
             log += "\(name): \(meter.now) / "
         }
         await rest(3000)
+        player.play(library.tracks(nil).map(\.id), name: "전체 곡")
         await phase("유튜브 처음 열기") { nav.tab = .browse; await rest(9000) }
         await phase("메뉴 40번") { for _ in 0..<10 { for t in Tab.allCases { nav.tab = t; await rest(330) } } }
         await phase("움직이는 중에 바꾸기 24번") { for _ in 0..<8 { for t in [Tab.library, .settings, .browse] { nav.tab = t; await rest(120) } } }
