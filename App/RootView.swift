@@ -14,7 +14,8 @@ struct RootView: View {
             let wide = g.size.width > g.size.height
             let inset = g.safeAreaInsets
             ZStack(alignment: .topLeading) {
-                Pager(wide: wide, width: g.size.width, side: wide ? 96 : 0)
+                // 옆 메뉴가 화면 끝에 비치지 않게 한 칸을 화면 전체 너비로 잡는다.
+                Pager(wide: wide, width: g.size.width + inset.leading + inset.trailing, left: inset.leading + (wide ? 96 : 0), right: inset.trailing)
                     .accessibilityHidden(nav.playerOpen || (nav.open != nil && !wide))
                 if let list = nav.open, !wide {
                     ListScreen(list: list.id)
@@ -84,7 +85,8 @@ private struct Pager: View {
     @Environment(Browser.self) private var browser
     let wide: Bool
     let width: CGFloat
-    let side: CGFloat
+    let left: CGFloat
+    let right: CGFloat
     @State private var at: Tab?
 
     var body: some View {
@@ -99,7 +101,7 @@ private struct Pager: View {
                         case .settings: SettingsPage()
                         }
                     }
-                    .padding(.leading, side)
+                    .padding(.leading, left).padding(.trailing, right)
                     .frame(width: width).frame(maxHeight: .infinity, alignment: .top).clipped()
                     .accessibilityHidden(tab != nav.tab)
                 }
@@ -110,7 +112,7 @@ private struct Pager: View {
         .scrollPosition(id: $at)
         .scrollIndicators(.hidden)
         .scrollDisabled(nav.open != nil && !wide)
-        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
         .onAppear { at = nav.tab; if nav.tab == .browse { browser.start() } }
         .onChange(of: at) { _, t in if let t, t != nav.tab { nav.tab = t } }
         .onChange(of: nav.tab) { _, t in
