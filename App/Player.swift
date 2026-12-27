@@ -110,6 +110,8 @@ final class Player {
     func play() {
         guard let file = self.file ?? (open() ? self.file : nil) else { return }
         if time >= duration - 0.2 { time = 0 }
+        // 이미 재생 중이었다면 유튜브 영상은 멈춰 있다.
+        let fresh = !playing
         playing = true; problem = nil
         token += 1
         let mine = token
@@ -122,7 +124,8 @@ final class Player {
                 self.problem = "소리를 켤 수 없습니다. 다른 앱의 통화나 녹음이 끝난 뒤 다시 눌러 주세요."
             }
         }
-        startTimer(); publish(); onPlay?()
+        startTimer(); publish()
+        if fresh { onPlay?() }
     }
 
     func pause() {

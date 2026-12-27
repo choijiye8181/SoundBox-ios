@@ -123,7 +123,7 @@ private struct FrameLabel: View {
     }
 }
 
-/// 0.5초마다 글자를 바꾸고, 그 사이에 늦은 프레임을 센다. 시험 컴퓨터가 느려진 때는 뺀다.
+/// 0.5초마다 글자를 바꾸고, 그 사이에 늦은 프레임을 센다.
 @MainActor @Observable
 private final class FrameMeter: NSObject {
     private(set) var text = "-"
@@ -156,18 +156,26 @@ private final class FrameMeter: NSObject {
 /// 화면 스레드가 신호에도 답하지 못하는 때가 있어, 다른 스레드에서 잠깐 세우고 직접 읽는다.
 private enum StallTrace {
     nonisolated(unsafe) private static var beat = CACurrentMediaTime()
+    /// 화면 스레드가 지금까지 실제로 일한 시간
+    nonisolated(unsafe) private static var work = 0.0
+    /// 앱 때문에 멈춘 것과, 앱은 일하지 않았는데 컴퓨터가 메모리나 순서를 늦게 내준 것
     nonisolated(unsafe) private static var stalls: [Int] = []
-    nonisolated(unsafe) private static var machine = 0.0
+    nonisolated(unsafe) private static var machine: [Int] = []
     private static let pcs = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 80)
     private static let lock = NSLock()
 
-    static func reset() { lock.withLock { stalls = []; machine = 0 } }
-    static var summary: String { lock.withLock { "stalls=\(stalls)ms machine=\(Int(machine * 1000))ms" } }
+    static func reset() { lock.withLock { stalls = []; machine = [] } }
+    static var summary: String { lock.withLock { "stalls=\(stalls)ms machine=\(machine)ms" } }
+
+    private static func basic(_ port: thread_t) -> (state: Int, cpu: Double) {
+        var info = thread_basic_info(), size = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / 4)
+        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { thread_info(port, thread_flavor_t(THREAD_BASIC_INFO), $0, &size) } }
+        return (Int(info.run_state), Double(info.user_time.seconds + info.system_time.seconds) + Double(info.user_time.microseconds + info.system_time.microseconds) / 1e6)
+    }
 
     /// 스레드가 지금 하는 일. 세워 둔 동안에는 메모리를 새로 잡지 않는다.
     private static func sample(_ port: thread_t, _ low: UInt, _ high: UInt) -> String {
-        var info = thread_basic_info(), size = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / 4)
-        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { thread_info(port, thread_flavor_t(THREAD_BASIC_INFO), $0, &size) } }
+        let info = basic(port)
         var use = rusage(); getrusage(RUSAGE_SELF, &use)
         var n = 0
         #if arch(arm64)
@@ -190,8 +198,7 @@ private enum StallTrace {
         thread_resume(port)
         #endif
         let states = [1: "도는 중", 2: "세워짐", 3: "기다림", 4: "커널에서 기다림", 5: "멈춤"]
-        let cpu = Double(info.user_time.seconds + info.system_time.seconds) + Double(info.user_time.microseconds + info.system_time.microseconds) / 1e6
-        var text = "-- 상태 \(states[Int(info.run_state)] ?? "?"), 쓴 CPU \(String(format: "%.2f", cpu))s, 디스크에서 읽은 쪽 \(use.ru_majflt)\n"
+        var text = "-- 상태 \(states[info.state] ?? "?"), 쓴 CPU \(String(format: "%.2f", info.cpu))s, 디스크에서 읽은 쪽 \(use.ru_majflt)\n"
         if n > 0, let names = backtrace_symbols(pcs, Int32(n)) {
             for i in 0..<n { if let s = names[i] { text += String(cString: s) + "\n" } }
             free(names)
@@ -202,35 +209,35 @@ private enum StallTrace {
     static func start() {
         let me = pthread_self(), port = pthread_mach_thread_np(me)
         let high = UInt(bitPattern: pthread_get_stackaddr_np(me)), low = high - UInt(pthread_get_stacksize_np(me))
-        let t = Timer(timeInterval: 0.02, repeats: true) { _ in beat = CACurrentMediaTime() }
+        let t = Timer(timeInterval: 0.02, repeats: true) { _ in work = basic(port).cpu; beat = CACurrentMediaTime() }
         RunLoop.main.add(t, forMode: .common)
         let watcher = Thread {
             try? FileManager.default.createDirectory(atPath: "/tmp/shots", withIntermediateDirectories: true)
             let path = "/tmp/shots/stall.txt"
             if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
             let out = FileHandle(forWritingAtPath: path)
-            var began: Double?, slow = 0.0, text = "", count = 0, next = 0.0, last = CACurrentMediaTime()
+            var began: Double?, before = 0.0, asked = false, text = "", count = 0, next = 0.0
             while true {
                 usleep(20_000)
-                let now = CACurrentMediaTime(), over = now - last - 0.03
-                last = now
-                if over > 0.02 { slow += over; lock.withLock { machine += over } }
+                let now = CACurrentMediaTime()
                 if now - beat > 0.25 {
-                    if began == nil { began = beat; count = 0; next = 0 }
+                    if began == nil { began = beat; before = work; count = 0; next = 0; asked = false }
                     // 오래 멈추면 띄엄띄엄 여러 번 본다.
                     guard now >= next, count < 6 else { continue }
-                    text += sample(port, low, high); count += 1
-                    // 이름을 찾는 데 걸린 시간은 컴퓨터가 느린 것으로 세지 않는다.
-                    last = CACurrentMediaTime(); next = last + Double(count * count) * 0.5
+                    let one = sample(port, low, high)
+                    text += one; count += 1
+                    // 시스템에 무언가를 부탁하고 기다리는 중이면 앱이 그렇게 시킨 것이다.
+                    if one.split(separator: "\n").dropFirst().first?.contains("libsystem_kernel") == true { asked = true }
+                    next = CACurrentMediaTime() + Double(count * count) * 0.5
                 } else {
                     if let b = began {
                         let long = beat - b, tool = text.contains("XCTAutomation")
-                        if !tool && slow < long / 3 { lock.withLock { stalls.append(Int(long * 1000)) } }
-                        let head = "STALL \(String(format: "%.2f", long))s \(Date().formatted(.iso8601)) 컴퓨터 \(String(format: "%.2f", slow))s\(tool ? " 시험도구" : "")\n"
+                        let busy = work - before, ours = !tool && (busy > 0.25 || asked)
+                        lock.withLock { if ours { stalls.append(Int(long * 1000)) } else if !tool { machine.append(Int(long * 1000)) } }
+                        let head = "STALL \(String(format: "%.2f", long))s \(Date().formatted(.iso8601)) 일한 시간 \(String(format: "%.2f", busy))s \(tool ? "시험도구" : ours ? "앱" : "컴퓨터")\n"
                         try? out?.seekToEnd(); try? out?.write(contentsOf: Data((head + text).utf8))
                         began = nil; text = ""
                     }
-                    slow = 0
                 }
             }
         }
