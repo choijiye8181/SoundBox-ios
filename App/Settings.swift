@@ -28,6 +28,9 @@ final class AppSettings {
     var lyricsOn: Bool { didSet { put(lyricsOn, "lyricsOn") } }
     var lyricsScale: Double { didSet { put(lyricsScale, "lyricsScale") } }
 
+    /// 재생 화면의 가사 아이콘과 커버가 함께 쓴다.
+    func flipLyrics() { withAnimation(.easeInOut(duration: 0.25)) { lyricsOn.toggle() } }
+
     @ObservationIgnored private let store: UserDefaults
     private func put(_ v: Any, _ k: String) { store.set(v, forKey: k) }
 

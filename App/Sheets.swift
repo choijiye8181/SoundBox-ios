@@ -168,6 +168,8 @@ private struct TrackMenu: View {
     @Environment(Nav.self) private var nav
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @Environment(Downloads.self) private var downloads
+    @Environment(AppModel.self) private var model
     let id: String
     let list: String?
     var body: some View {
@@ -181,6 +183,19 @@ private struct TrackMenu: View {
             MenuRow(symbol: "pencil", title: "제목과 가수 고치기") { nav.sheet = .edit(id) }
             MenuRow(symbol: "music.note", title: "가사 수정") { library.loadLyrics(id); nav.sheet = .lyrics(id) }
             MenuRow(symbol: "slider.horizontal.3", title: "소리 맞추기", sub: player.queue.current == id ? "이 곡만 따로 조절할 수 있습니다" : "이 곡을 재생하면 따로 조절할 수 있습니다") { nav.sheet = .sound }
+            // 파일 앱에서 넣은 음악은 받을 영상이 없다.
+            if let t = library[id], !t.isLocal {
+                if t.hasVideo {
+                    MenuRow(symbol: "music.note.list", title: "음악 파일로 되돌리기", sub: "영상만 지우고 음악은 남깁니다") {
+                        nav.after { nav.asking = .init(title: "음악 파일로 되돌릴까요?", message: "받아 둔 영상만 지웁니다. 음악과 가사, 목록은 그대로 남습니다.", button: "되돌리기") { library.dropVideo(id); nav.say("음악 파일로 되돌렸습니다") } }
+                    }
+                } else {
+                    MenuRow(symbol: "film", title: "동영상으로 바꾸기", sub: "영상만 더 받습니다 · 4분에 약 25MB") {
+                        if downloads.jobs.contains(where: { $0.id == id && $0.active }) { done("이미 받는 중입니다") }
+                        else { model.save(Video(id: id, title: t.title), to: nil, video: true) }
+                    }
+                }
+            }
             if let list {
                 MenuRow(symbol: "minus.circle", title: "이 목록에서 빼기", sub: "음악 파일은 남습니다") {
                     let undo = library.undoable([list]) { $0.remove([id], from: list) }

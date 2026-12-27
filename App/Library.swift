@@ -69,6 +69,12 @@ final class Library {
         }
     }
 
+    /// 영상만 지운다. 음악과 가사, 목록은 그대로다.
+    func dropVideo(_ id: String) {
+        change { $0.update(id) { $0.video = nil } }
+        try? FileManager.default.removeItem(at: Files.video(id))
+    }
+
     /// 곡과 파일을 모두 지운다.
     func delete(_ ids: Set<String>) {
         for id in ids {

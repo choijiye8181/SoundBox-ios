@@ -78,6 +78,8 @@ final class ScreenTests: XCTestCase {
         button("가사 직접 편집").tap(); Thread.sleep(forTimeInterval: 0.8); shot("12-lyrics-edit")
         button("0.5초 느리게").tap(); button("저장").tap(); Thread.sleep(forTimeInterval: 0.8)
         words("가사 켜짐"); cover.tap(); words("가사 꺼짐"); shot("13-player-cover")
+        // 위쪽 아이콘으로도 켜고 끈다.
+        app.buttons["lyrics"].tap(); words("가사 켜짐"); app.buttons["lyrics"].tap(); words("가사 꺼짐")
         cover.tap(); words("가사 켜짐")
         cover.swipeUp(velocity: .slow); words("가사 켜짐")
         button("편집").tap(); button("곡 메뉴").tap(); Thread.sleep(forTimeInterval: 0.6); shot("14-track-menu")
@@ -147,6 +149,21 @@ final class ScreenTests: XCTestCase {
         app.swipeUp(); button("아주 긴 제목").tap(); Thread.sleep(forTimeInterval: 1)
         lift(0, -320); need(cover.label == "앨범 커버", "음악만 저장한 곡은 커버가 나와야 한다")
         shot("56-long-title"); Thread.sleep(forTimeInterval: 2); shot("57-long-title-later")
+    }
+
+    /// 곡 메뉴에서 동영상과 음악 파일을 오간다.
+    func testSwapVideo() {
+        start()
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
+        button("유리창 너머 더보기").tap(); Thread.sleep(forTimeInterval: 0.6)
+        need(!button("동영상으로 바꾸기").exists, "이미 동영상인 곡이다"); shot("59-menu-video")
+        button("음악 파일로 되돌리기").tap(); need(button("되돌리기").waitForExistence(timeout: 3), "먼저 물어봐야 한다"); button("되돌리기").tap()
+        Thread.sleep(forTimeInterval: 3)
+        button("유리창 너머 더보기").tap(); Thread.sleep(forTimeInterval: 0.6)
+        need(button("동영상으로 바꾸기").exists, "음악 파일이 된 곡은 바꿀 수 있어야 한다"); shot("60-menu-music")
+        button("동영상으로 바꾸기").tap(); Thread.sleep(forTimeInterval: 0.6)
+        tab("downloads"); Thread.sleep(forTimeInterval: 0.6)
+        need(button("유리창 너머 취소").exists || button("유리창 너머 지우기").exists, "다운로드에 나와야 한다"); shot("61-swap-download")
     }
 
     func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }

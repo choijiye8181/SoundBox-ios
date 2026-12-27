@@ -60,7 +60,7 @@ final class AppModel {
         let fetch = library[v.id].map { video && !$0.hasVideo && !$0.isLocal } ?? true
         let go = { [self] in
             downloads.add(v.id, title: v.title, to: list, video: video)
-            nav.say(fetch ? "저장을 시작했습니다" : "보관함에 있던 곡을 넣었습니다")
+            nav.say(fetch ? library[v.id] != nil ? "동영상을 받기 시작했습니다" : "저장을 시작했습니다" : "보관함에 있던 곡을 넣었습니다")
         }
         if settings.wifiOnly && downloads.cellular && fetch {
             nav.after { [nav] in

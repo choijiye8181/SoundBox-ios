@@ -67,7 +67,7 @@ jobs:
           - name: 가로와 편집
             only: -only-testing:SoundBoxUITests/ScreenTests/testWide -only-testing:SoundBoxUITests/ScreenTests/testListEditing
           - name: 새 재생 화면
-            only: -only-testing:SoundBoxUITests/ScreenTests/testCircle -only-testing:SoundBoxUITests/ScreenTests/testVideoAndLongTitle -only-testing:SoundBoxUITests/ScreenTests/testRise
+            only: -only-testing:SoundBoxUITests/ScreenTests/testCircle -only-testing:SoundBoxUITests/ScreenTests/testVideoAndLongTitle -only-testing:SoundBoxUITests/ScreenTests/testRise -only-testing:SoundBoxUITests/ScreenTests/testSwapVideo
           - name: 메뉴 이동
             only: -only-testing:SoundBoxUITests/ScreenTests/testMenusKeepUp
           - name: 메뉴 혼자

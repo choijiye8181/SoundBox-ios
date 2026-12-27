@@ -107,6 +107,12 @@ final class AudioSaverTests: XCTestCase {
         XCTAssertEqual(film.player.rate, 0, "영상이 먼저 끝나면 멈춰 있어야 한다")
         film.close()
 
+        library.dropVideo("abcdefghij1")
+        XCTAssertEqual(library["abcdefghij1"]?.hasVideo, false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "되돌리면 영상을 지워야 한다")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: Files.file(library["abcdefghij1"]!).path), "음악은 남아야 한다")
+
+        try await AudioSaver.finishVideo(raw, duration: 30, to: target)
         library.delete(["abcdefghij1"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "곡을 지우면 동영상도 지워야 한다")
     }

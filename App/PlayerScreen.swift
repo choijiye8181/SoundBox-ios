@@ -5,6 +5,7 @@ import SwiftUI
 struct PlayerScreen: View {
     @Environment(Nav.self) private var nav
     @Environment(Player.self) private var player
+    @Environment(AppSettings.self) private var settings
     let wide: Bool
 
     var body: some View {
@@ -29,7 +30,7 @@ struct PlayerScreen: View {
         // 아래 버튼까지 한 화면에 들어오도록 남는 높이만 커버에 쓴다.
         let cover = CGSize(width: size.width - 40, height: max(160, min((size.width - 40) * 1.45, size.height - 268)))
         return VStack(spacing: 0) {
-            top.padding(.horizontal, -10).padding(.bottom, 4)
+            top(size.width - 20).padding(.horizontal, -10).padding(.bottom, 4)
             CoverLyrics(size: cover, wide: false)
             Spacer(minLength: 0)
             title
@@ -47,7 +48,7 @@ struct PlayerScreen: View {
             CoverLyrics(size: CGSize(width: room * 0.565, height: size.height - 16), wide: true)
             VStack(spacing: 0) {
                 Color.clear.contentShape(Rectangle()).gesture(pull)
-                top.padding(.horizontal, -10)
+                top(room * 0.435 + 20).padding(.horizontal, -10)
                 title.padding(.top, 12)
                 TimeLine().padding(.vertical, 6)
                 buttons
@@ -57,14 +58,18 @@ struct PlayerScreen: View {
         .padding(.horizontal, side).frame(width: size.width, height: size.height)
     }
 
-    private var top: some View {
-        HStack(spacing: 0) {
-            ThinIcon(symbol: "chevron.down", label: "작게 보기") { nav.show(player: false) }
+    /// 아이콘 여섯 개와 남은 시간이 한 줄에 들어오도록 좁은 화면에서는 간격을 줄인다.
+    private func top(_ width: CGFloat) -> some View {
+        let each = min(46, (width - 76) / 6)
+        return HStack(spacing: 0) {
+            ThinIcon(symbol: "chevron.down", label: "작게 보기", width: each) { nav.show(player: false) }
             Spacer(minLength: 0)
-            SleepButton()
-            ThinIcon(symbol: "music.note.list", label: "재생 순서") { nav.sheet = .queue }
-            ThinIcon(symbol: "slider.horizontal.3", label: "소리 맞추기") { nav.sheet = .sound }
-            ThinIcon(symbol: "square.and.pencil", label: "편집") { if let t = player.track { nav.sheet = .song(t.id) } }
+            SleepButton(width: each)
+            ThinIcon(symbol: "quote.bubble", label: settings.lyricsOn ? "가사 켜짐" : "가사 꺼짐", width: each) { settings.flipLyrics() }
+                .foregroundStyle(settings.lyricsOn ? Color.ink : .off).accessibilityIdentifier("lyrics")
+            ThinIcon(symbol: "music.note.list", label: "재생 순서", width: each) { nav.sheet = .queue }
+            ThinIcon(symbol: "slider.horizontal.3", label: "소리 맞추기", width: each) { nav.sheet = .sound }
+            ThinIcon(symbol: "square.and.pencil", label: "편집", width: each) { if let t = player.track { nav.sheet = .song(t.id) } }
         }
         // 버튼 위에서 시작해도 쓸어내리는 것이 먼저다.
         .contentShape(Rectangle()).highPriorityGesture(pull)
@@ -102,9 +107,10 @@ private struct ThinIcon: View {
     let symbol: String
     let label: String
     var size: CGFloat = 20
+    var width: CGFloat = 46
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Image(systemName: symbol).font(.ui(size)).frame(width: 46, height: 48) }
+        Button(action: action) { Image(systemName: symbol).font(.ui(size)).frame(width: width, height: 48) }
             .buttonStyle(Press()).accessibilityLabel(label)
     }
 }
@@ -126,13 +132,14 @@ private struct TimeLine: View {
 private struct SleepButton: View {
     @Environment(Nav.self) private var nav
     @Environment(Player.self) private var player
+    let width: CGFloat
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
             let left = text(c.date)
             Button { nav.sheet = .sleep } label: {
                 HStack(spacing: 0) {
                     if let left { Text(left).font(.ui(14)).monospacedDigit().lineLimit(1).fixedSize() }
-                    Image(systemName: "moon").font(.ui(20)).frame(width: 46, height: 48)
+                    Image(systemName: "moon").font(.ui(20)).frame(width: width, height: 48)
                 }
             }
             .buttonStyle(Press()).accessibilityLabel("취침 타이머" + (left.map { ", " + $0 } ?? ""))
@@ -188,13 +195,11 @@ private struct CoverLyrics: View {
         .foregroundStyle(Color.light)
         .frame(width: size.width, height: size.height).clipShape(RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
-        .onTapGesture { flip() }
+        .onTapGesture { settings.flipLyrics() }
         .accessibilityElement(children: .contain).accessibilityIdentifier("cover")
         .accessibilityLabel(film ? "동영상" : "앨범 커버").accessibilityValue(on ? "가사 켜짐" : "가사 꺼짐")
-        .accessibilityAction(named: on ? "가사 끄기" : "가사 켜기") { flip() }
+        .accessibilityAction(named: on ? "가사 끄기" : "가사 켜기") { settings.flipLyrics() }
     }
-
-    private func flip() { withAnimation(.easeInOut(duration: 0.25)) { settings.lyricsOn.toggle() } }
 
     private func none(_ t: Track) -> some View {
         VStack(spacing: 10) {
