@@ -178,9 +178,9 @@ final class ScreenTests: XCTestCase {
         need(!head.isHittable, "먼저 아래로 내려가 있어야 한다")
         tab("library"); Thread.sleep(forTimeInterval: 0.8)
         need(head.isHittable, "보관함을 다시 누르면 맨 위로 가야 한다")
-        // 목록의 아래쪽 곡을 튼다.
+        // 화면 가운데쯤 있는 곡을 튼다.
         button("출퇴근").tap(); Thread.sleep(forTimeInterval: 0.6); app.buttons["back"].tap(); Thread.sleep(forTimeInterval: 0.6)
-        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6); app.swipeUp(); Thread.sleep(forTimeInterval: 0.6)
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
         button("유리창 너머, ").tap(); Thread.sleep(forTimeInterval: 0.8)
         need(row("유리창 너머").exists, "튼 곡에 재생 중 표시가 있어야 한다")
         app.buttons["back"].tap(); Thread.sleep(forTimeInterval: 0.6)
