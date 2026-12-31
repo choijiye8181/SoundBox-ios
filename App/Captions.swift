@@ -26,6 +26,32 @@ enum Captions {
 
     /// 자막이 없는 영상이면 nil
     static func fetch(_ id: String, log: AudioSaver.Log) async throws -> Lyrics? {
+        try await each(id, log: log) { list, c in
+            guard let item = list.best else { return nil }
+            await log("자막: \(item.languageCode)\(item.auto ? " 자동" : ""), \(c.name)")
+            var lines = try await read(item, c)
+            guard !lines.isEmpty else { await log("자막이 비어 있음"); return nil }
+            // 외국어 노래에 사람이 만든 한국어 자막이 있으면 번역으로 함께 넣는다.
+            if let k = list.korean, k.languageCode != item.languageCode, let ko = try? await read(k, c) {
+                let r = Translation.merge(ko, into: lines)
+                lines = r.lines
+                await log("한국어 자막: \(r.changed)줄")
+            }
+            return Lyrics(source: item.auto ? .auto : .caption, confirmed: false, lines: lines)
+        }
+    }
+
+    /// 사람이 만든 한국어 자막만 받는다. 없으면 nil
+    static func korean(_ id: String, log: AudioSaver.Log) async throws -> [LyricLine]? {
+        try await each(id, log: log) { list, c in
+            guard let k = list.korean else { return nil }
+            let lines = try await read(k, c)
+            return lines.isEmpty ? nil : lines
+        }
+    }
+
+    /// 자막 목록을 얻어 body에 넘긴다. 쓸 것이 없으면 다른 방법으로 한 번 더 묻는다.
+    private static func each<T>(_ id: String, log: AudioSaver.Log, _ body: (CaptionList, Client) async throws -> T?) async throws -> T? {
         var page = URLRequest(url: URL(string: "https://www.youtube.com/watch?v=\(id)&hl=ko")!, timeoutInterval: 20)
         page.setValue(clients[1].agent, forHTTPHeaderField: "User-Agent")
         let html = String(decoding: try await URLSession.shared.data(for: page).0, as: UTF8.self)
@@ -35,26 +61,27 @@ enum Captions {
         for c in clients {
             do {
                 let answer = try await ask(id, c, visitor)
-                guard let item = answer.captions?.playerCaptionsTracklistRenderer?.best else {
+                guard let list = answer.captions?.playerCaptionsTracklistRenderer, list.best != nil else {
                     await log("자막 없음: \(c.name) \(answer.playabilityStatus?.status ?? "?")"); continue
                 }
-                await log("자막: \(item.languageCode)\(item.auto ? " 자동" : ""), \(c.name)")
-                // 서명이 바뀌지 않게 주소는 받은 그대로 두고 형식만 덧붙인다.
-                let base = (item.baseUrl.hasPrefix("/") ? "https://www.youtube.com" : "") + item.baseUrl.replacing(#/&fmt=[^&]*/#, with: "")
-                guard let u = URL(string: base + "&fmt=json3") else { continue }
-                var r = URLRequest(url: u, timeoutInterval: 20)
-                r.setValue(c.agent, forHTTPHeaderField: "User-Agent")
-                let (data, response) = try await URLSession.shared.data(for: r)
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard code == 200 else { throw SaveError.http(code) }
-                let lines = data.isEmpty ? [] : try LyricsText.parseJson3(data)
-                if !lines.isEmpty { return Lyrics(source: item.auto ? .auto : .caption, confirmed: false, lines: lines) }
-                await log("자막이 비어 있음")
+                if let made = try await body(list, c) { return made }
             } catch is CancellationError { throw CancellationError() }
             catch { problem = error; await log("자막 실패: \(Downloads.detail(error))") }
         }
         if let problem { throw problem }
         return nil
+    }
+
+    private static func read(_ item: CaptionList.Item, _ c: Client) async throws -> [LyricLine] {
+        // 서명이 바뀌지 않게 주소는 받은 그대로 두고 형식만 덧붙인다.
+        let base = (item.baseUrl.hasPrefix("/") ? "https://www.youtube.com" : "") + item.baseUrl.replacing(#/&fmt=[^&]*/#, with: "")
+        guard let u = URL(string: base + "&fmt=json3") else { return [] }
+        var r = URLRequest(url: u, timeoutInterval: 20)
+        r.setValue(c.agent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: r)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw SaveError.http(code) }
+        return data.isEmpty ? [] : try LyricsText.parseJson3(data)
     }
 
     private static func ask(_ id: String, _ c: Client, _ visitor: String?) async throws -> Answer {

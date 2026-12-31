@@ -7,7 +7,7 @@ struct Video: Hashable { let id: String; let title: String }
 enum Sheet: Identifiable, Hashable {
     case add, saveTarget, saveVideo(Video), longPress(Video), listMenu(String), sort(String), nowList, track(String, list: String?)
     case pick(Set<String>, from: String?, move: Bool), bulkSound(String), sleep, sleepDefault, sound
-    case song(String), lyrics(String), lyricsFind(String), lyricsEdit(String), queue, edit(String), cover(String), addSongs(String), licenses
+    case song(String), lyrics(String), lyricsFind(String), lyricsEdit(String), translate(String), queue, edit(String), cover(String), addSongs(String), licenses
     var id: Self { self }
 }
 

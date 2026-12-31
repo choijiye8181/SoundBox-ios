@@ -12,6 +12,9 @@ enum Tab: String, CaseIterable, Identifiable {
     }
 }
 
+/// 번역이 있는 가사를 보이는 방법
+enum LyricsShow: String { case original, both, korean }
+
 @MainActor @Observable
 final class AppSettings {
     var wifiOnly: Bool { didSet { put(wifiOnly, "wifiOnly") } }
@@ -26,6 +29,7 @@ final class AppSettings {
     var sleepMinutes: Int { didSet { put(sleepMinutes, "sleepMinutes") } }
     var startTab: Tab { didSet { put(startTab.rawValue, "startTab") } }
     var lyricsOn: Bool { didSet { put(lyricsOn, "lyricsOn") } }
+    var lyricsShow: LyricsShow { didSet { put(lyricsShow.rawValue, "lyricsShow") } }
     var lyricsScale: Double { didSet { put(lyricsScale, "lyricsScale") } }
 
     /// 재생 화면의 가사 아이콘과 커버가 함께 쓴다.
@@ -46,6 +50,7 @@ final class AppSettings {
         sleepMinutes = store.integer(forKey: "sleepMinutes")
         startTab = Tab(rawValue: store.string(forKey: "startTab") ?? "") ?? .browse
         lyricsOn = store.bool(forKey: "lyricsOn")
+        lyricsShow = LyricsShow(rawValue: store.string(forKey: "lyricsShow") ?? "") ?? .both
         lyricsScale = store.double(forKey: "lyricsScale")
     }
 

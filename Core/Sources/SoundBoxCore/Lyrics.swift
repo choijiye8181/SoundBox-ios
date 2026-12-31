@@ -4,7 +4,9 @@ import Foundation
 public struct LyricLine: Codable, Equatable, Sendable {
     public var ms: Int
     public var text: String
-    public init(ms: Int, text: String) { self.ms = ms; self.text = text }
+    /// 한국어 번역. 없는 줄은 비어 있다.
+    public var ko: String?
+    public init(ms: Int, text: String, ko: String? = nil) { self.ms = ms; self.text = text; self.ko = ko }
 }
 
 /// 안드로이드 앱과 같은 모양으로 저장한다.
@@ -16,6 +18,15 @@ public struct Lyrics: Codable, Equatable, Sendable {
     public init(source: Source, confirmed: Bool, lines: [LyricLine]) { self.source = source; self.confirmed = confirmed; self.lines = lines }
 
     public var timed: Bool { !lines.isEmpty && lines.allSatisfy { $0.ms >= 0 } }
+
+    public var translated: Bool { lines.contains { $0.ko != nil } }
+
+    /// 가사를 바꿔도 글이 같은 줄의 번역은 남긴다.
+    public func keeping(_ old: Lyrics?) -> Lyrics {
+        var l = self
+        l.lines = Translation.carry(old?.lines ?? [], to: lines)
+        return l
+    }
 
     public func index(at ms: Int) -> Int? { timed ? lines.lastIndex { $0.ms <= ms } : nil }
 
@@ -73,11 +84,11 @@ public enum LyricsText {
     public static func replace(_ old: [LyricLine], with text: String) -> [LyricLine] {
         let new = parse(text)
         guard new.count == old.count, new.allSatisfy({ $0.ms < 0 }) else { return new }
-        return zip(old, new).map { .init(ms: $0.ms, text: $1.text) }
+        return Translation.carry(old, to: zip(old, new).map { .init(ms: $0.ms, text: $1.text) })
     }
 
     public static func shift(_ lines: [LyricLine], by delta: Int) -> [LyricLine] {
-        lines.map { $0.ms < 0 ? $0 : .init(ms: max(0, $0.ms + delta), text: $0.text) }
+        lines.map { $0.ms < 0 ? $0 : .init(ms: max(0, $0.ms + delta), text: $0.text, ko: $0.ko) }
     }
 
     /// 유튜브 json3 자막
@@ -133,11 +144,19 @@ public struct CaptionList: Decodable, Sendable {
     public var best: Item? {
         let all = captionTracks ?? []
         let made = all.filter { !$0.auto }
-        let spoken = all.first(where: \.auto)?.languageCode
-        func same(_ a: String, _ b: String) -> Bool { a.prefix { $0 != "-" }.lowercased() == b.prefix { $0 != "-" }.lowercased() }
         for lang in [spoken, "ko", "en"].compactMap({ $0 }) {
-            if let hit = made.first(where: { same($0.languageCode, lang) }) { return hit }
+            if let hit = made.first(where: { Self.same($0.languageCode, lang) }) { return hit }
         }
         return made.first ?? all.first(where: \.auto)
     }
+
+    /// 외국어 노래에 사람이 만들어 붙인 한국어 자막
+    public var korean: Item? {
+        guard !Self.same(spoken ?? "", "ko") else { return nil }
+        return (captionTracks ?? []).first { !$0.auto && Self.same($0.languageCode, "ko") }
+    }
+
+    /// 자동 자막의 언어가 곧 노래의 언어다.
+    private var spoken: String? { captionTracks?.first(where: \.auto)?.languageCode }
+    private static func same(_ a: String, _ b: String) -> Bool { a.prefix { $0 != "-" }.lowercased() == b.prefix { $0 != "-" }.lowercased() }
 }

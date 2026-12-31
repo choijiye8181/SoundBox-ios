@@ -254,6 +254,25 @@ final class ScreenTests: XCTestCase {
         button("원래 커버로").tap(); Thread.sleep(forTimeInterval: 1); shot("75-cover-back")
     }
 
+    /// 번역 부탁을 복사하고, 받은 답을 붙여 넣어 가사 아래에 번역이 나오는지 본다.
+    func testTranslate() {
+        start()
+        button("옥상의 여름, ").tap(); Thread.sleep(forTimeInterval: 0.6); lift(0, -320)
+        button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); shot("80-edit-menu")
+        button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.8)
+        button("번역 부탁 복사").tap(); Thread.sleep(forTimeInterval: 0.6); shot("81-translate")
+        UIPasteboard.general.string = (1...9).map { "\($0). 옮긴 노랫말 \($0)번째 줄" }.joined(separator: "\n")
+        let paste = app.descendants(matching: .any)["paste"].firstMatch
+        need(paste.exists, "붙여넣기 버튼이 있어야 한다"); paste.tap()
+        need(app.staticTexts["9줄에 번역을 모두 넣었습니다."].waitForExistence(timeout: 5), "번역이 들어가야 한다. 지금 \(app.staticTexts["translate-message"].firstMatch.label)")
+        shot("82-translated"); close(); shot("83-lyrics-both")
+        need(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "옮긴 노랫말")).firstMatch.exists, "가사 아래에 번역이 보여야 한다")
+        button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.6)
+        button("번역만").tap(); close(); shot("84-lyrics-korean")
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
+        button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.6); button("함께").tap(); close(); shot("85-lyrics-wide")
+    }
+
     func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }
 
     private func pullPlayer() {

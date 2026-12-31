@@ -194,9 +194,13 @@ final class Downloads {
     @discardableResult
     func captions(_ id: String) async -> Bool {
         guard let l = try? await Captions.fetch(id, log: { [weak self] in await self?.note($0) }) else { return false }
-        library.setLyrics(l, id)
+        library.loadLyrics(id)
+        library.setLyrics(l.keeping(library.lyrics[id]), id)
         return true
     }
+
+    /// 사람이 만든 한국어 자막. 받지 못했거나 없으면 nil
+    func korean(_ id: String) async -> [LyricLine]? { try? await Captions.korean(id, log: { [weak self] in await self?.note($0) }) }
 
     static func detail(_ error: Error) -> String {
         if let e = error as? SaveError { return "\(e)" }

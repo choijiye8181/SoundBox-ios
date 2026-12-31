@@ -242,6 +242,7 @@ private struct CoverLyrics: View {
 /// 지금 부르는 줄이 크게 가운데로 오고 위아래로 몇 줄만 보인다. 손으로 넘기면 모두 보이고, 손을 뗀 뒤 1초 후 돌아온다.
 private struct LyricsView: View {
     @Environment(Player.self) private var player
+    @Environment(AppSettings.self) private var settings
     let lyrics: Lyrics
     let scale: Double
     let reach: Int
@@ -255,8 +256,11 @@ private struct LyricsView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { i, line in
-                            Text(line.text.isEmpty ? " " : line.text)
-                                .font(.ui((i == now ? 26 : 17) * scale, i == now ? .semibold : .regular))
+                            let show = settings.lyricsShow, main = show == .korean ? line.ko ?? line.text : line.text
+                            VStack(spacing: 3 * scale) {
+                                Text(main.isEmpty ? " " : main).font(.ui((i == now ? 26 : 17) * scale, i == now ? .semibold : .regular))
+                                if show == .both, let ko = line.ko { Text(ko).font(.ui((i == now ? 18 : 14) * scale, i == now ? .medium : .regular)).opacity(0.85) }
+                            }
                                 .opacity(i == now || !lyrics.timed ? 1 : held || abs(i - (now ?? 0)) <= reach ? 0.8 : 0)
                                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity).padding(.vertical, 8 * scale).id(i)

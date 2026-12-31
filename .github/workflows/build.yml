@@ -69,7 +69,9 @@ jobs:
           - name: 새 재생 화면
             only: -only-testing:SoundBoxUITests/ScreenTests/testCircle -only-testing:SoundBoxUITests/ScreenTests/testVideoAndLongTitle -only-testing:SoundBoxUITests/ScreenTests/testRise -only-testing:SoundBoxUITests/ScreenTests/testSwapVideo
           - name: 플레이리스트
-            only: -only-testing:SoundBoxUITests/ScreenTests/testNowPlayingList -only-testing:SoundBoxUITests/ScreenTests/testSortAndDelete -only-testing:SoundBoxUITests/ScreenTests/testCover
+            only: -only-testing:SoundBoxUITests/ScreenTests/testNowPlayingList -only-testing:SoundBoxUITests/ScreenTests/testSortAndDelete
+          - name: 커버와 번역
+            only: -only-testing:SoundBoxUITests/ScreenTests/testCover -only-testing:SoundBoxUITests/ScreenTests/testTranslate
           - name: 메뉴 이동
             only: -only-testing:SoundBoxUITests/ScreenTests/testMenusKeepUp
           - name: 메뉴 혼자

@@ -23,6 +23,7 @@ struct SheetView: View {
             case .lyrics(let id): LyricsMenu(id: id, song: false)
             case .lyricsFind(let id): LyricsFind(id: id)
             case .lyricsEdit(let id): LyricsEdit(id: id)
+            case .translate(let id): TranslatePage(id: id)
             case .queue: QueuePage()
             case .edit(let id): EditTitle(id: id)
             case .cover(let id): CoverPage(id: id)
@@ -643,14 +644,17 @@ private struct LyricsMenu: View {
     var body: some View {
         let l = library.lyrics[id]
         // 받은 그대로인 자막은 잃을 것이 없으므로 묻지 않는다.
-        let mine = l.map { $0.source != .caption && $0.source != .auto } ?? false
+        let mine = l.map { $0.source != .caption && $0.source != .auto || $0.translated } ?? false
         SheetFrame(title: song ? "편집" : "가사 수정") {
             MenuRow(symbol: "magnifyingglass", title: "가사 찾기", sub: "제목과 가수로 LRCLIB에서 검색") { nav.sheet = .lyricsFind(id) }
             MenuRow(symbol: "pencil", title: song ? "가사 직접 편집" : "직접 편집", sub: "붙여넣기, 줄별 수정, 시간 맞추기") { nav.sheet = .lyricsEdit(id) }
+            if let l, !l.lines.isEmpty {
+                MenuRow(symbol: "character.bubble", title: "번역 자막", sub: l.translated ? "보이는 방법 고르기, 번역 고치기" : "한국어 번역을 가사 아래에 함께 보기") { nav.sheet = .translate(id) }
+            }
             if library[id]?.isLocal == false {
                 MenuRow(symbol: "arrow.clockwise", title: l == nil ? "유튜브 자막 받기" : "유튜브 자막 다시 받기", sub: l == nil ? "영상에 있는 자막을 가사로 씁니다" : "고친 내용이 있으면 먼저 물어봅니다") {
                     if !mine { nav.sheet = nil; fetch() }
-                    else { nav.after { nav.asking = .init(title: "유튜브 자막으로 바꿀까요?", message: "지금 가사는 사라집니다. 자막을 못 받으면 그대로 둡니다.", button: "바꾸기", done: fetch) } }
+                    else { nav.after { nav.asking = .init(title: "유튜브 자막으로 바꿀까요?", message: "지금 가사는 사라집니다. 글이 같은 줄의 번역은 남고, 자막을 못 받으면 그대로 둡니다.", button: "바꾸기", done: fetch) } }
                 }
             }
             if song { MenuRow(symbol: "photo", title: "커버 바꾸기", sub: "앨범 커버 찾기, 사진에서 고르기") { nav.sheet = .cover(id) } }
@@ -709,7 +713,7 @@ private struct LyricsFind: View {
             title = s.title; artist = s.artist
         }
         .sheet(item: $look) { h in
-            LyricsLook(hit: h) { library.setLyrics(Lyrics(source: .lrclib, confirmed: true, lines: h.lines), id); look = nil; nav.after { nav.say("가사를 바꿨습니다") } }
+            LyricsLook(hit: h) { library.setLyrics(Lyrics(source: .lrclib, confirmed: true, lines: h.lines).keeping(library.lyrics[id]), id); look = nil; nav.after { nav.say("가사를 바꿨습니다") } }
         }
     }
 
