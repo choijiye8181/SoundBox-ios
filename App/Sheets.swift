@@ -11,6 +11,8 @@ struct SheetView: View {
             case .saveVideo(let v): TargetSheet(video: v)
             case .longPress(let v): LongPressSheet(video: v)
             case .listMenu(let id): ListMenu(list: id.isEmpty ? nil : id)
+            case .sort(let id): SortSheet(list: id.isEmpty ? nil : id)
+            case .nowList: NowList()
             case .track(let id, let list): TrackMenu(id: id, list: list)
             case .pick(let ids, let from, let move): PickSheet(ids: ids, from: from, move: move)
             case .bulkSound(let id): BulkSound(list: id)
@@ -144,8 +146,9 @@ private struct ListMenu: View {
     var body: some View {
         let count = library.tracks(list).count
         SheetFrame(title: library.name(list)) {
-            MenuRow(symbol: "checkmark", title: "여러 곡 선택", sub: list == nil ? "한꺼번에 목록에 넣거나 삭제" : "한꺼번에 옮기거나 빼기") { nav.searching = false; nav.picked = []; nav.sheet = nil }
-            MenuRow(symbol: "magnifyingglass", title: "검색과 정렬") { nav.sheet = nil; nav.searching = true }
+            MenuRow(symbol: "checkmark", title: "여러 곡 선택", sub: list == nil ? "한꺼번에 목록에 넣거나 삭제" : "한꺼번에 옮기거나 빼거나 삭제") { nav.searching = false; nav.picked = []; nav.sheet = nil }
+            MenuRow(symbol: "arrow.up.arrow.down", title: "순서 정렬", sub: library.data.sort(of: list).label) { nav.sheet = .sort(list ?? "") }
+            MenuRow(symbol: "magnifyingglass", title: "검색") { nav.sheet = nil; nav.searching = true }
             if let list {
                 MenuRow(symbol: "slider.horizontal.3", title: "목록 전체 소리 조절", sub: "\(count)곡에 같은 값을 적용") { nav.sheet = .bulkSound(list) }
                 MenuRow(symbol: "pencil", title: "이름 바꾸기") {
@@ -201,10 +204,79 @@ private struct TrackMenu: View {
                     let undo = library.undoable([list]) { $0.remove([id], from: list) }
                     nav.sheet = nil; nav.say("목록에서 뺐습니다", undo: undo)
                 }
-            } else { MenuRow(symbol: "trash", title: "보관함에서 삭제", sub: "음악 파일도 지웁니다", bad: true) { nav.askDelete([id], library, player) } }
+            }
+            MenuRow(symbol: "trash", title: "곡 삭제", sub: list == nil ? "음악 파일도 지웁니다" : "음악 파일도 지우고 모든 목록에서 뺍니다", bad: true) { nav.askDelete([id], library, player) }
         }
     }
     private func done(_ s: String) { nav.sheet = nil; nav.say(s) }
+}
+
+/// 목록의 순서. 고른 정렬은 목록마다 기억한다.
+private struct SortSheet: View {
+    @Environment(Nav.self) private var nav
+    @Environment(Library.self) private var library
+    let list: String?
+    var body: some View {
+        let now = library.data.sort(of: list)
+        SheetFrame(title: "순서 정렬") {
+            // 전체 곡에는 손으로 짠 순서가 없다.
+            ForEach(TrackSort.allCases.filter { list != nil || $0 != .list }, id: \.self) { s in
+                Button { withAnimation { library.change { $0.setSort(s, of: list) } }; nav.sheet = nil } label: {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(s.label).font(.ui(16, .bold)).foregroundStyle(now == s ? Color.accent : .ink)
+                            if s == .list { Text("곡을 길게 눌러 끌어서 짜 둔 순서").font(.ui(13)).foregroundStyle(Color.sub) }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: now == s ? "largecircle.fill.circle" : "circle").font(.ui(24, .light)).foregroundStyle(now == s ? Color.accent : .sub)
+                    }
+                    .frame(minHeight: 56)
+                }
+                .buttonStyle(Press()).accessibilityAddTraits(now == s ? .isSelected : [])
+            }
+            Text((list == nil ? "" : "다른 정렬을 골라도 직접 짜 둔 순서는 지워지지 않습니다. ") + "이 목록에서 곡을 누르면 보이는 순서대로 재생합니다.").font(.ui(14)).foregroundStyle(Color.sub).padding(.top, 8)
+        }
+    }
+}
+
+/// 재생 화면의 제목을 쓸어 올리면 나오는, 지금 재생 중인 플레이리스트
+private struct NowList: View {
+    @Environment(Player.self) private var player
+    @Environment(Library.self) private var library
+    var body: some View {
+        let list = player.source, tracks = library.tracks(list.id)
+        VStack(spacing: 0) {
+            PageTop(title: library.name(list.id), left: "닫기")
+            Text("지금 재생 중인 플레이리스트 · \(tracks.count)곡").font(.ui(14)).foregroundStyle(Color.sub).padding(.bottom, 8).accessibilityIdentifier("now-list")
+            ScrollViewReader { reader in
+                List {
+                    ForEach(tracks) { t in
+                        let state = player.state(t.id, in: list.id)
+                        TrackRow(track: t, now: state != nil, state: state) { EmptyView() }
+                            .padding(.vertical, 6)
+                            .onTapGesture { pick(t.id, tracks, list) }.accessibilityAddTraits(.isButton)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden)
+                            .listRowBackground(ZStack { Color.page; if state != nil { NowFrame().padding(.horizontal, 10).padding(.vertical, 1) } })
+                    }
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .task {
+                    guard let id = player.queue.current else { return }
+                    reader.scrollTo(id, anchor: .top)
+                    // 목록이 막 만들어진 때는 자리가 정해진 뒤에 한 번 더 맞춘다.
+                    try? await Task.sleep(for: .milliseconds(80))
+                    reader.scrollTo(id, anchor: .top)
+                }
+            }
+        }
+        .pageSheet()
+    }
+
+    /// 셔플 중에는 섞인 순서를 그대로 두고 그 곡으로 간다.
+    private func pick(_ id: String, _ tracks: [Track], _ list: ListRef) {
+        if player.queue.shuffled, player.queue.ids.contains(id) { player.jump(id) }
+        else { player.play(tracks.map(\.id), at: id, from: list) }
+    }
 }
 
 /// 옮기거나 추가할 목록을 고른다.
@@ -767,7 +839,7 @@ private struct LyricsEdit: View {
                     IconButton(symbol: player.playing ? "pause.fill" : "play.fill", label: player.playing ? "일시정지" : "재생") { player.toggle() }
                     TimeSlide()
                     Text(clock(player.time)).font(.ui(14)).monospacedDigit().frame(width: 44)
-                } else { Pill(title: "이 곡을 들으며 맞추기", symbol: "play.fill", kind: .deep) { player.play([id], name: library[id]?.title ?? "") } }
+                } else { Pill(title: "이 곡을 들으며 맞추기", symbol: "play.fill", kind: .deep) { player.play([id], from: ListRef(id: nil)) } }
             }
             .padding(.horizontal, 14).padding(.vertical, 6).foregroundStyle(Color.light).background(Color.deep.ignoresSafeArea(edges: .bottom))
         }

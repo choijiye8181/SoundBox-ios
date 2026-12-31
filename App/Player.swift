@@ -18,6 +18,10 @@ final class Player {
     let library: Library
     let settings: AppSettings
     var track: Track? { library[queue.current] }
+    /// 지금 재생 중인 플레이리스트. 전체 곡에서 틀었거나 그 목록이 지워졌으면 전체 곡이다.
+    var source: ListRef { ListRef(id: queue.source.flatMap { library.data.playlist($0)?.id }) }
+    /// 이 목록에서 튼 바로 그 곡이면 재생 중인지 멈췄는지, 아니면 nil
+    func state(_ id: String, in list: String?) -> Bool? { queue.current == id && source.id == list ? playing : nil }
 
     @ObservationIgnored private let output = Output()
     @ObservationIgnored private var file: AVAudioFile?
@@ -38,16 +42,19 @@ final class Player {
         if settings.remember, let s = Files.read(Session.self, Files.queue) {
             queue = s.queue
             queue.remove(Set(s.queue.ids.filter { library[$0] == nil }))
+            // 예전에 저장한 순서에는 목록 이름만 있다.
+            if queue.source == nil { queue.source = library.playlists.first { $0.name == queue.name }?.id }
             if track != nil, open(), queue.current == s.queue.current { time = min(s.time, max(0, duration - 1)) }
         }
     }
 
     // MARK: 조작
 
-    func play(_ ids: [String], at id: String? = nil, name: String, shuffle: Bool = false) {
+    /// list는 곡을 튼 플레이리스트. 전체 곡이면 id가 nil이다.
+    func play(_ ids: [String], at id: String? = nil, from list: ListRef, shuffle: Bool = false) {
         guard !ids.isEmpty else { return }
         let mode = queue.mode
-        queue.start(ids, at: id, name: name, shuffle: shuffle)
+        queue.start(ids, at: id, name: library.name(list.id), source: list.id ?? "", shuffle: shuffle)
         queue.mode = mode
         startCurrent()
     }

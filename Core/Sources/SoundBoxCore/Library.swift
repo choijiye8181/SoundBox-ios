@@ -32,7 +32,10 @@ public struct Track: Codable, Identifiable, Equatable, Sendable {
 public struct Playlist: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public var name: String
+    /// 사용자가 짜 둔 순서. 다른 정렬을 골라도 이 순서는 그대로 남는다.
     public var tracks: [String]
+    /// 고른 정렬. 모르는 값이 들어 있어도 보관함을 읽을 수 있게 글자로 담는다.
+    public var sort: String?
     public init(id: String, name: String, tracks: [String] = []) { self.id = id; self.name = name; self.tracks = tracks }
 }
 
@@ -42,6 +45,7 @@ public struct LibraryData: Equatable, Sendable {
     public private(set) var order: [String] = []
     private var byID: [String: Track] = [:]
     public var playlists: [Playlist] = []
+    private var allSort: String?
 
     public init() {}
 
@@ -55,6 +59,23 @@ public struct LibraryData: Equatable, Sendable {
     public func tracks(of id: String?) -> [Track] {
         guard let id else { return recent }
         return playlist(id)?.tracks.compactMap { byID[$0] } ?? []
+    }
+
+    /// 목록에 고른 정렬. 전체 곡은 손으로 짠 순서가 없어 최근 저장순이 기본이다.
+    public func sort(of id: String?) -> TrackSort {
+        guard let id else { return allSort.flatMap(TrackSort.init) ?? .recent }
+        return playlist(id)?.sort.flatMap(TrackSort.init) ?? .list
+    }
+
+    public mutating func setSort(_ s: TrackSort, of id: String?) {
+        if let id { if let i = playlists.firstIndex(where: { $0.id == id }) { playlists[i].sort = s == .list ? nil : s.rawValue } }
+        else { allSort = s == .recent || s == .list ? nil : s.rawValue }
+    }
+
+    /// 고른 정렬대로 놓은 곡. 화면에 보이고 재생되는 순서다.
+    public func sorted(of id: String?) -> [Track] {
+        let s = sort(of: id), t = tracks(of: id)
+        return id == nil && s == .recent ? t : TrackList.sort(t, by: s, recent: s == .recent ? order.reversed() : [])
     }
 
     public mutating func add(_ t: Track) {
@@ -116,12 +137,13 @@ public struct LibraryData: Equatable, Sendable {
 }
 
 extension LibraryData: Codable {
-    private enum Key: String, CodingKey { case version, tracks, playlists }
+    private enum Key: String, CodingKey { case version, tracks, playlists, sort }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         for t in try c.decode([Track].self, forKey: .tracks) { add(t) }
         playlists = try c.decode([Playlist].self, forKey: .playlists)
+        allSort = try? c.decodeIfPresent(String.self, forKey: .sort)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -129,11 +151,15 @@ extension LibraryData: Codable {
         try c.encode(1, forKey: .version)
         try c.encode(order.compactMap { byID[$0] }, forKey: .tracks)
         try c.encode(playlists, forKey: .playlists)
+        try c.encodeIfPresent(allSort, forKey: .sort)
     }
 }
 
 public enum TrackSort: String, CaseIterable, Sendable {
-    case list = "목록 순서", recent = "최근 저장순", title = "제목순", artist = "가수순"
+    case list, recent, title, artist
+    public var label: String {
+        switch self { case .list: "사용자 정의"; case .recent: "최근 저장순"; case .title: "제목순"; case .artist: "가수순" }
+    }
 }
 
 public enum TrackList {
@@ -177,16 +203,18 @@ public struct PlayQueue: Codable, Equatable, Sendable {
     public private(set) var shuffled = false
     public var mode = RepeatMode.off
     public var name = ""
+    /// 어느 목록에서 틀었는지. 전체 곡은 빈 글자, 모르면 nil(예전에 저장한 순서)
+    public var source: String?
 
     public init() {}
 
     private var at: Int? { current.flatMap { ids.firstIndex(of: $0) } }
     public var upcoming: [String] { at.map { Array(ids[($0 + 1)...]) } ?? [] }
 
-    public mutating func start(_ list: [String], at id: String?, name: String, shuffle: Bool) {
+    public mutating func start(_ list: [String], at id: String?, name: String, source: String? = nil, shuffle: Bool) {
         var seen = Set<String>()
         original = list.filter { seen.insert($0).inserted }
-        ids = original; self.name = name
+        ids = original; self.name = name; self.source = source
         current = id ?? (shuffle ? ids.randomElement() : ids.first)
         shuffled = shuffle
         if shuffle { mix() }

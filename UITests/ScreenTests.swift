@@ -55,7 +55,7 @@ final class ScreenTests: XCTestCase {
         shot("01-library")
         button("운동할 때").tap(); shot("02-list")
         button("플레이리스트 더보기").tap(); shot("03-list-menu")
-        button("검색과 정렬").tap(); Thread.sleep(forTimeInterval: 1); shot("04-search")
+        button("검색").tap(); Thread.sleep(forTimeInterval: 1); shot("04-search")
         button("검색 닫기").tap()
         button("플레이리스트 더보기").tap(); button("여러 곡 선택").tap(); Thread.sleep(forTimeInterval: 0.6)
         button("늦은 버스, ").tap(); button("파도 소리만, ").tap()
@@ -122,6 +122,8 @@ final class ScreenTests: XCTestCase {
             lift(0, -320); need(app.buttons["play"].exists, "\(t): 쓸어 올리면 재생 화면이 열려야 한다")
             if t == "library" { shot("50-lifted") }
             pullPlayer(); need(!app.buttons["play"].exists, "\(t): 쓸어내리면 작아져야 한다")
+            need(app.buttons["back"].exists, "\(t): 작아지면 재생 중인 목록이 보여야 한다")
+            tab(t); Thread.sleep(forTimeInterval: 0.6)
             app.buttons["circle"].tap(); need(app.buttons["open-player"].waitForExistence(timeout: 2), "\(t): 누르면 재생 바가 나와야 한다")
             app.buttons["circle"].tap(); Thread.sleep(forTimeInterval: 0.6); check(t, "원 쓸기 뒤")
         }
@@ -164,6 +166,70 @@ final class ScreenTests: XCTestCase {
         button("동영상으로 바꾸기").tap(); Thread.sleep(forTimeInterval: 0.6)
         tab("downloads"); Thread.sleep(forTimeInterval: 0.6)
         need(button("유리창 너머 취소").exists || button("유리창 너머 지우기").exists, "다운로드에 나와야 한다"); shot("61-swap-download")
+    }
+
+    /// 재생 화면을 줄이면 재생 중인 플레이리스트가 나오고, 제목을 쓸어 올려도 볼 수 있다.
+    func testNowPlayingList() {
+        start("-many")
+        func row(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND value == %@", s, "재생 중")).firstMatch }
+        // 보관함에서 보관함을 다시 누르면 맨 위로 간다.
+        let head = app.staticTexts["page-library"].firstMatch
+        app.swipeUp(); Thread.sleep(forTimeInterval: 0.6)
+        need(!head.isHittable, "먼저 아래로 내려가 있어야 한다")
+        tab("library"); Thread.sleep(forTimeInterval: 0.8)
+        need(head.isHittable, "보관함을 다시 누르면 맨 위로 가야 한다")
+        // 목록의 아래쪽 곡을 튼다.
+        button("출퇴근").tap(); Thread.sleep(forTimeInterval: 0.6); app.buttons["back"].tap(); Thread.sleep(forTimeInterval: 0.6)
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6); app.swipeUp(); Thread.sleep(forTimeInterval: 0.6)
+        button("유리창 너머, ").tap(); Thread.sleep(forTimeInterval: 0.8)
+        need(row("유리창 너머").exists, "튼 곡에 재생 중 표시가 있어야 한다")
+        app.buttons["back"].tap(); Thread.sleep(forTimeInterval: 0.6)
+        need(row("운동할 때").exists, "보관함에서 재생 중인 목록이 보여야 한다"); need(!row("전체 곡").exists, "튼 목록에만 표시가 있어야 한다")
+        shot("62-library-now")
+        // 다른 메뉴에서 열었다 줄여도 재생 중인 목록이 나온다.
+        tab("settings"); Thread.sleep(forTimeInterval: 0.6); lift(0, -320)
+        button("작게 보기").tap(); Thread.sleep(forTimeInterval: 1)
+        need(row("유리창 너머").exists, "재생 중인 곡이 보여야 한다")
+        let y = row("유리창 너머").frame.midY, h = app.windows.firstMatch.frame.height
+        need(y < h * 0.3, "재생 중인 곡이 위쪽에 있어야 한다. \(y) / \(h)")
+        need(app.staticTexts["운동할 때"].exists, "목록 이름이 보여야 한다")
+        shot("63-shrunk")
+        // 제목을 쓸어 올린다.
+        lift(0, -320)
+        let title = app.descendants(matching: .any)["player-title"].firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.5))
+        title.press(forDuration: 0.05, thenDragTo: title.withOffset(.init(dx: 0, dy: -140))); Thread.sleep(forTimeInterval: 1.2)
+        need(app.staticTexts["now-list"].exists, "제목을 쓸어 올리면 지금 플레이리스트가 나와야 한다")
+        need(row("유리창 너머").exists, "그 안에서도 재생 중인 곡이 보여야 한다"); shot("64-now-list")
+        button("첫눈 오는 골목, ").tap(); Thread.sleep(forTimeInterval: 0.8)
+        need(row("첫눈 오는 골목").exists, "누른 곡으로 바뀌어야 한다"); close()
+        title.press(forDuration: 0.05, thenDragTo: title.withOffset(.init(dx: 0, dy: 200))); Thread.sleep(forTimeInterval: 1)
+        need(!app.buttons["play"].exists && app.buttons["back"].exists, "제목을 쓸어내리면 작아져야 한다")
+        app.buttons["circle"].tap(); shot("65-now-bar"); app.buttons["circle"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5); shot("66-now-wide")
+    }
+
+    /// 순서 정렬과 여러 곡 삭제
+    func testSortAndDelete() {
+        start()
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
+        func above(_ a: String, _ b: String, _ why: String) {
+            Thread.sleep(forTimeInterval: 0.8)
+            need(button(a + ", ").frame.minY < button(b + ", ").frame.minY, why)
+        }
+        above("옥상의 여름", "늦은 버스", "처음에는 짜 둔 순서여야 한다")
+        button("순서 정렬, 사용자 정의").tap(); Thread.sleep(forTimeInterval: 0.6); shot("67-sort")
+        button("제목순").tap(); above("늦은 버스", "옥상의 여름", "제목순이어야 한다"); shot("68-sorted")
+        button("순서 정렬, 제목순").tap(); Thread.sleep(forTimeInterval: 0.6); button("사용자 정의").tap()
+        above("옥상의 여름", "늦은 버스", "짜 둔 순서로 돌아와야 한다")
+        button("늦은 버스 더보기").tap(); Thread.sleep(forTimeInterval: 0.6); shot("69-song-menu")
+        button("곡 삭제").tap(); need(app.alerts.buttons["삭제"].waitForExistence(timeout: 3), "먼저 물어봐야 한다"); app.alerts.buttons["취소"].tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        button("여러 곡 선택").tap(); Thread.sleep(forTimeInterval: 0.6)
+        button("늦은 버스, ").tap(); button("파도 소리만, ").tap(); shot("70-select")
+        button("곡 삭제").tap(); need(app.alerts.buttons["삭제"].waitForExistence(timeout: 3), "먼저 물어봐야 한다"); app.alerts.buttons["삭제"].tap()
+        need(app.staticTexts["5곡 · 5분"].waitForExistence(timeout: 3), "두 곡이 지워져야 한다")
+        app.buttons["back"].tap(); need(button("전체 곡, 6곡").waitForExistence(timeout: 3), "전체 곡에서도 지워져야 한다")
+        need(button("출퇴근, 2곡").exists, "다른 목록에서도 빠져야 한다")
     }
 
     func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }
@@ -288,7 +354,8 @@ final class ScreenTests: XCTestCase {
             need(app.buttons["play"].waitForExistence(timeout: 2), "재생 화면이 나와야 한다")
             button("작게 보기").tap()
         }
-        at("downloads", "재생 화면 여닫기"); report("재생 화면 여닫기 4번")
+        need(app.buttons["back"].exists, "재생 화면을 줄이면 재생 중인 목록이 보여야 한다")
+        tab("downloads"); at("downloads", "재생 화면 여닫기"); report("재생 화면 여닫기 4번")
         // 화면을 돌리면서 옮긴다.
         for (o, t) in [(UIDeviceOrientation.landscapeLeft, "library"), (.portrait, "browse"), (.landscapeRight, "settings"), (.portrait, "downloads")] {
             XCUIDevice.shared.orientation = o; tab(t); Thread.sleep(forTimeInterval: 1); at(t, "돌리면서 이동")

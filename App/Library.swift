@@ -5,7 +5,9 @@ import SwiftUI
 /// 보관함. 바꾼 내용은 바로 파일에 저장한다.
 @MainActor @Observable
 final class Library {
-    private(set) var data = LibraryData()
+    private(set) var data = LibraryData() { didSet { sorted = [:] } }
+    /// 정렬한 목록. 화면을 그릴 때마다 다시 정렬하지 않게 담아 둔다.
+    @ObservationIgnored private var sorted: [String: [Track]] = [:]
     /// 곡마다 직접 더한 소리 값(-6...6)
     private(set) var adjust: [String: Int] = [:]
     private(set) var measured: [String: Measured] = [:]
@@ -27,7 +29,14 @@ final class Library {
 
     subscript(id: String?) -> Track? { id.flatMap { data[$0] } }
     var playlists: [Playlist] { data.playlists }
-    func tracks(_ list: String?) -> [Track] { data.tracks(of: list) }
+    /// 고른 정렬대로 놓은 곡
+    func tracks(_ list: String?) -> [Track] {
+        let d = data
+        if let s = sorted[list ?? ""] { return s }
+        let s = d.sorted(of: list)
+        sorted[list ?? ""] = s
+        return s
+    }
     func name(_ list: String?) -> String { list == nil ? "전체 곡" : data.playlist(list!)?.name ?? "" }
     private func saveData() { Files.write(data, to: Files.library) }
     private func saveSound() { Files.write(Sound(adjust: adjust, measured: measured), to: Files.sound) }

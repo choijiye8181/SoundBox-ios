@@ -42,19 +42,15 @@ struct Dock: View {
 
     @ViewBuilder private var items: some View {
         if let picked = nav.picked {
-            PickedItem(title: "옮기기", symbol: "folder", wide: wide, off: picked.isEmpty || nav.open?.id == nil) {
-                nav.sheet = .pick(picked, from: nav.open?.id, move: true)
+            if nav.open?.id != nil {
+                PickedItem(title: "옮기기", symbol: "folder", wide: wide, off: picked.isEmpty) { nav.sheet = .pick(picked, from: nav.open?.id, move: true) }
             }
-            PickedItem(title: "목록에 추가", symbol: "plus", wide: wide, off: picked.isEmpty) { nav.sheet = .pick(picked, from: nav.open?.id, move: false) }
+            PickedItem(title: nav.open?.id == nil ? "목록에 추가" : "추가", symbol: "plus", wide: wide, off: picked.isEmpty) { nav.sheet = .pick(picked, from: nav.open?.id, move: false) }
             RemovePicked(picked: picked, wide: wide)
         } else {
             ForEach(Tab.allCases) { tab in
                 let on = nav.tab == tab
-                Button {
-                    // 보관함을 한 번 더 누르면 목록에서 나온다.
-                    if nav.open != nil { nav.close() }
-                    nav.tab = tab
-                } label: { DockLabel(title: tab.title, symbol: tab.symbol, wide: wide, on: on) }
+                Button { nav.press(tab, wide: wide) } label: { DockLabel(title: tab.title, symbol: tab.symbol, wide: wide, on: on) }
                     .buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("tab-\(tab.rawValue)")
             }
@@ -73,12 +69,13 @@ private struct DockLabel: View {
     let symbol: String
     let wide: Bool
     var on = false
+    var color = Color.ink
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: symbol).font(.ui(19, .medium)).frame(height: 22)
             Text(title).font(.ui(12, .bold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(on ? Color.accent : .ink)
+        .foregroundStyle(on ? Color.accent : color)
         .frame(maxWidth: .infinity).frame(height: 60)
         .background(on ? Color.tinted : .clear, in: Capsule()).padding(wide ? 4 : 5).padding(.vertical, wide ? -1 : 0)
     }
@@ -89,9 +86,10 @@ private struct PickedItem: View {
     let symbol: String
     let wide: Bool
     let off: Bool
+    var color = Color.ink
     let action: () -> Void
     var body: some View {
-        Button(action: action) { DockLabel(title: title, symbol: symbol, wide: wide) }
+        Button(action: action) { DockLabel(title: title, symbol: symbol, wide: wide, color: color) }
             .buttonStyle(Press()).disabled(off).opacity(off ? 0.4 : 1)
     }
 }
@@ -103,15 +101,14 @@ private struct RemovePicked: View {
     let picked: Set<String>
     let wide: Bool
     var body: some View {
-        let list = nav.open?.id
-        PickedItem(title: list == nil ? "삭제" : "빼기", symbol: list == nil ? "trash" : "minus.circle", wide: wide, off: picked.isEmpty) {
-            if let list {
+        if let list = nav.open?.id {
+            PickedItem(title: "빼기", symbol: "minus.circle", wide: wide, off: picked.isEmpty) {
                 let undo = library.undoable([list]) { $0.remove(picked, from: list) }
                 nav.picked = nil
                 nav.say("\(picked.count)곡을 목록에서 뺐습니다", undo: undo)
-            } else { nav.askDelete(picked, library, player) }
+            }
         }
-        .foregroundStyle(Color.bad)
+        PickedItem(title: "곡 삭제", symbol: "trash", wide: wide, off: picked.isEmpty, color: .bad) { nav.askDelete(picked, library, player) }
     }
 }
 

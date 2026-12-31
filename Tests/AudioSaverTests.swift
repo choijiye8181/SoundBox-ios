@@ -43,7 +43,7 @@ final class AudioSaverTests: XCTestCase {
         XCTAssertEqual(library.data.count, 2)
 
         let player = Player(library: library, settings: settings)
-        player.play(library.tracks(nil).map(\.id), name: "전체 곡")
+        player.play(library.tracks(nil).map(\.id), from: ListRef(id: nil))
         XCTAssertNil(player.problem)
         XCTAssertTrue(player.playing)
         XCTAssertEqual(player.duration, 5, accuracy: 0.15)
@@ -134,7 +134,7 @@ final class AudioSaverTests: XCTestCase {
         let library = Library()
         await library.adopt()
         let player = Player(library: library, settings: settings)
-        player.play(["abcdefghij1", "abcdefghij2"], name: "전체 곡")
+        player.play(["abcdefghij1", "abcdefghij2"], from: ListRef(id: nil))
         player.setSleep(.trackEnd)
         player.seek(4.2)
         try await Task.sleep(for: .seconds(2))

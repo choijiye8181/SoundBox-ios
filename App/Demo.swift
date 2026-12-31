@@ -101,7 +101,7 @@ private struct HalfRisen: View {
     @Environment(Library.self) private var library
     var body: some View {
         Color.clear.frame(width: 1, height: 1).task {
-            player.play(library.tracks(nil).map(\.id), name: "전체 곡")
+            player.play(library.tracks(nil).map(\.id), from: ListRef(id: nil))
             try? await Task.sleep(for: .seconds(2))
             nav.rise = 270
         }
@@ -131,7 +131,7 @@ private struct FrameLabel: View {
             log += "\(name): \(meter.now) / "
         }
         await rest(3000)
-        player.play(library.tracks(nil).map(\.id), name: "전체 곡")
+        player.play(library.tracks(nil).map(\.id), from: ListRef(id: nil))
         await phase("유튜브 처음 열기") { nav.tab = .browse; await rest(9000) }
         await phase("메뉴 40번") { for _ in 0..<10 { for t in Tab.allCases { nav.tab = t; await rest(330) } } }
         await phase("움직이는 중에 바꾸기 24번") { for _ in 0..<8 { for t in [Tab.library, .settings, .browse] { nav.tab = t; await rest(120) } } }
@@ -143,8 +143,9 @@ private struct FrameLabel: View {
             }
         }
         await phase("재생 화면 8번") {
-            for _ in 0..<8 { nav.toggleBar(); await rest(350); nav.show(player: true); await rest(500); nav.show(player: false); await rest(450) }
+            for _ in 0..<8 { nav.toggleBar(); await rest(350); nav.show(player: true); await rest(500); nav.shrink(player); await rest(450) }
         }
+        nav.close(); await rest(400)
         marching = log + "끝 \(nav.tab)"
     }
 }

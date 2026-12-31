@@ -14,17 +14,24 @@ struct PlayerScreen: View {
         }
         .foregroundStyle(Color.ink)
         .accessibilityElement(children: .contain).accessibilityIdentifier("player")
-        .accessibilityAction(.escape) { nav.show(player: false) }
+        .accessibilityAction(.escape) { nav.shrink(player) }
     }
 
-    private var pull: some Gesture {
+    /// 쓸어내리면 작아진다. 제목에서는 쓸어 올려 지금 플레이리스트를 꺼낸다.
+    private func pull(up: Bool) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
-            .onChanged { nav.pull = max(0, $0.translation.height) }
+            .onChanged { d in
+                // 뒤에 비치는 화면도 재생 중인 플레이리스트여야 한다.
+                if nav.pull == 0, d.translation.height > 0 { nav.reveal(player) }
+                nav.pull = max(0, d.translation.height)
+            }
             .onEnded { d in
-                if d.translation.height > 70 || d.predictedEndTranslation.height > 260 { nav.show(player: false) }
-                else { withAnimation(.spring(duration: 0.3)) { nav.pull = 0 } }
+                if d.translation.height > 70 || d.predictedEndTranslation.height > 260 { nav.shrink(player); return }
+                withAnimation(.spring(duration: 0.3)) { nav.pull = 0 }
+                if up, d.translation.height < -40 || d.predictedEndTranslation.height < -160 { showList() }
             }
     }
+    private func showList() { if player.track != nil { nav.sheet = .nowList } }
 
     private func portrait(_ size: CGSize) -> some View {
         // 아래 버튼까지 한 화면에 들어오도록 남는 높이만 커버에 쓴다.
@@ -47,7 +54,7 @@ struct PlayerScreen: View {
         return HStack(spacing: 28) {
             CoverLyrics(size: CGSize(width: room * 0.565, height: size.height - 16), wide: true)
             VStack(spacing: 0) {
-                Color.clear.contentShape(Rectangle()).gesture(pull)
+                Color.clear.contentShape(Rectangle()).gesture(pull(up: false))
                 top(room * 0.435 + 20).padding(.horizontal, -10)
                 title.padding(.top, 12)
                 TimeLine().padding(.vertical, 6)
@@ -62,7 +69,7 @@ struct PlayerScreen: View {
     private func top(_ width: CGFloat) -> some View {
         let each = min(46, (width - 76) / 6)
         return HStack(spacing: 0) {
-            ThinIcon(symbol: "chevron.down", label: "작게 보기", width: each) { nav.show(player: false) }
+            ThinIcon(symbol: "chevron.down", label: "작게 보기", width: each) { nav.shrink(player) }
             Spacer(minLength: 0)
             SleepButton(width: each)
             ThinIcon(symbol: "quote.bubble", label: settings.lyricsOn ? "가사 켜짐" : "가사 꺼짐", width: each) { settings.flipLyrics() }
@@ -72,7 +79,7 @@ struct PlayerScreen: View {
             ThinIcon(symbol: "square.and.pencil", label: "편집", width: each) { if let t = player.track { nav.sheet = .song(t.id) } }
         }
         // 버튼 위에서 시작해도 쓸어내리는 것이 먼저다.
-        .contentShape(Rectangle()).highPriorityGesture(pull)
+        .contentShape(Rectangle()).highPriorityGesture(pull(up: false))
     }
 
     private var title: some View {
@@ -80,7 +87,9 @@ struct PlayerScreen: View {
             Marquee(text: player.track?.title ?? "재생 중인 곡 없음", font: .ui(24, .semibold)).accessibilityAddTraits(.isHeader)
             Text(player.track?.artist ?? "").font(.ui(16)).foregroundStyle(Color.sub).lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).gesture(pull)
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).gesture(pull(up: true))
+        .accessibilityElement(children: .contain).accessibilityIdentifier("player-title")
+        .accessibilityAction(named: "지금 플레이리스트 보기") { showList() }
     }
 
     private var buttons: some View {

@@ -62,9 +62,36 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(TrackList.sort(d.tracks(of: "p"), by: .recent, recent: recent).map(\.id), ["c", "b", "a"])
     }
 
+    /// 다른 정렬을 골라도 사용자가 짠 순서는 남고, 고른 정렬은 파일에 저장된다.
+    func testSortIsRemembered() throws {
+        var d = library()
+        d.playlists[0].tracks = ["c", "a", "b"]
+        XCTAssertEqual(d.sorted(of: "p").map(\.id), ["c", "a", "b"])
+        d.setSort(.recent, of: "p"); d.setSort(.artist, of: nil)
+        XCTAssertEqual(d.sorted(of: "p").map(\.id), ["c", "b", "a"])
+        XCTAssertEqual(d.sorted(of: nil).map(\.id), ["c", "d", "a", "b"])
+        var back = try JSONDecoder().decode(LibraryData.self, from: JSONEncoder().encode(d))
+        XCTAssertEqual(back, d); XCTAssertEqual(back.sort(of: "p"), .recent)
+        back.setSort(.list, of: "p"); back.setSort(.recent, of: nil)
+        XCTAssertEqual(back.sorted(of: "p").map(\.id), ["c", "a", "b"]); XCTAssertEqual(back.sorted(of: nil), back.recent)
+        XCTAssertEqual(back.sort(of: "없음"), .list)
+    }
+
+    /// 0.3.0까지 저장한 보관함과 재생 순서도 그대로 읽는다.
+    func testOldFiles() throws {
+        let old = #"{"version":1,"tracks":[{"id":"a","title":"가","artist":"","file":"a.m4a","duration":1}],"playlists":[{"id":"p","name":"운동","tracks":["a"]}]}"#
+        let d = try JSONDecoder().decode(LibraryData.self, from: Data(old.utf8))
+        XCTAssertEqual(d.sorted(of: "p").map(\.id), ["a"]); XCTAssertEqual(d.sort(of: nil), .recent)
+        let strange = old.replacingOccurrences(of: #""name":"운동""#, with: #""name":"운동","sort":"새 정렬""#)
+        XCTAssertEqual(try JSONDecoder().decode(LibraryData.self, from: Data(strange.utf8)).sort(of: "p"), .list)
+        let q = try JSONDecoder().decode(PlayQueue.self, from: Data(#"{"ids":["a"],"original":["a"],"current":"a","shuffled":false,"mode":"off","name":"운동"}"#.utf8))
+        XCTAssertNil(q.source); XCTAssertEqual(q.current, "a")
+    }
+
     func testQueue() {
         var q = PlayQueue()
-        q.start(["a", "b", "c", "d"], at: "b", name: "운동", shuffle: false)
+        q.start(["a", "b", "c", "d"], at: "b", name: "운동", source: "p", shuffle: false)
+        XCTAssertEqual(q.source, "p")
         XCTAssertEqual(q.upcoming, ["c", "d"])
         q.insert("d", end: false); XCTAssertEqual(q.ids, ["a", "b", "d", "c"])
         q.insert("x", end: true); XCTAssertEqual(q.ids, ["a", "b", "d", "c", "x"])

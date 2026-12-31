@@ -6,11 +6,12 @@ struct LibraryPage: View {
     @Environment(Player.self) private var player
     @Environment(Nav.self) private var nav
     @State private var moving: String?
+    @State private var place = ScrollPosition()
 
     var body: some View {
         GeometryReader { g in
             let size = (g.size.width - 54) / 2
-            let all = library.tracks(nil)
+            let all = library.data.recent
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
@@ -21,9 +22,9 @@ struct LibraryPage: View {
                     }
                     .padding(.top, 6).padding(.bottom, 12)
                     LazyVGrid(columns: [GridItem(.fixed(size), spacing: 14), GridItem(.fixed(size))], alignment: .leading, spacing: 12) {
-                        tile("전체 곡", all, size, mosaic: true) { nav.enter(nil) }
+                        tile(nil, all, size, mosaic: true) { nav.enter(nil) }
                         ForEach(library.playlists) { p in
-                            tile(p.name, library.tracks(p.id), size) { nav.enter(p.id) }
+                            tile(p.id, library.tracks(p.id), size) { nav.enter(p.id) }
                                 .opacity(moving == p.id ? 0.35 : 1)
                                 .onDrag { moving = p.id; return NSItemProvider(object: p.id as NSString) }
                                 .onDrop(of: [.text], delegate: TileDrop(target: p.id, moving: $moving, library: library))
@@ -41,10 +42,12 @@ struct LibraryPage: View {
                     } else {
                         Text("최근 저장한 곡").font(.ui(20, .bold)).padding(.top, 22).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                         ForEach(all.prefix(10)) { t in
-                            TrackRow(track: t, now: player.queue.current == t.id) {
+                            let state = player.state(t.id, in: nil)
+                            TrackRow(track: t, now: player.queue.current == t.id, state: state) {
                                 IconButton(symbol: "ellipsis", label: "\(t.title) 더보기", size: 17) { nav.sheet = .track(t.id, list: nil) }.foregroundStyle(Color.sub).padding(.trailing, -10)
                             }
-                            .frame(height: 64).onTapGesture { player.play(all.map(\.id), at: t.id, name: "전체 곡") }
+                            .frame(height: 64).background { if state != nil { NowFrame().padding(.horizontal, -10) } }
+                            .onTapGesture { player.play(library.tracks(nil).map(\.id), at: t.id, from: ListRef(id: nil)) }
                             .accessibilityAddTraits(.isButton)
                         }
                     }
@@ -52,6 +55,8 @@ struct LibraryPage: View {
                 }
                 .padding(.horizontal, 20).padding(.bottom, 120)
             }
+            .scrollPosition($place)
+            .onChange(of: nav.topTaps) { withAnimation(.easeOut(duration: 0.3)) { place.scrollTo(edge: .top) } }
             .closesBar(nav)
             .onDrop(of: [.text], isTargeted: nil) { _ in moving = nil; return true }
         }
@@ -64,16 +69,19 @@ struct LibraryPage: View {
         }
     }
 
-    private func tile(_ name: String, _ tracks: [Track], _ size: CGFloat, mosaic: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func tile(_ id: String?, _ tracks: [Track], _ size: CGFloat, mosaic: Bool = false, action: @escaping () -> Void) -> some View {
+        let on = player.track != nil && player.source.id == id
+        return Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 ListCover(tracks: Array(tracks.prefix(4)), mosaic: mosaic, size: size)
-                Text(name).font(.ui(16, .bold)).lineLimit(1).padding(.top, 8)
+                    .overlay(alignment: .bottomLeading) { if on { NowBadge(playing: player.playing).padding(9) } }
+                    .overlay { if on { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accent, lineWidth: 3).accessibilityHidden(true) } }
+                Text(library.name(id)).font(.ui(16, .bold)).foregroundStyle(on ? Color.accent : .ink).lineLimit(1).padding(.top, 8)
                 Text("\(tracks.count)곡").font(.ui(14)).foregroundStyle(Color.sub)
             }
             .frame(width: size, alignment: .leading)
         }
-        .buttonStyle(Press())
+        .buttonStyle(Press()).accessibilityValue(on ? player.playing ? "재생 중" : "멈춤" : "")
     }
 }
 
@@ -111,6 +119,8 @@ extension Nav {
 /// 가로 화면: 왼쪽에 목록, 오른쪽에 곡
 struct WideLibrary: View {
     @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @State private var place = ScrollPosition()
     @Environment(Nav.self) private var nav
     var body: some View {
         let now = nav.open?.id
@@ -128,6 +138,8 @@ struct WideLibrary: View {
                 }
                 .padding(.top, 8).padding(.trailing, 10).padding(.bottom, 20)
             }
+            .scrollPosition($place)
+            .onChange(of: nav.topTaps) { withAnimation(.easeOut(duration: 0.3)) { place.scrollTo(edge: .top) } }
             .frame(width: 222).closesBar(nav)
             Rectangle().fill(Color.line).frame(width: 1).ignoresSafeArea()
             ListScreen(list: now, wide: true).id(now)
@@ -144,6 +156,9 @@ struct WideLibrary: View {
                     Text("\(tracks.count)곡").font(.ui(13)).foregroundStyle(Color.sub)
                 }
                 Spacer(minLength: 0)
+                if player.track != nil && player.source.id == id {
+                    Image(systemName: player.playing ? "speaker.wave.2.fill" : "pause.fill").font(.ui(13, .bold)).foregroundStyle(Color.accent).accessibilityLabel(player.playing ? "재생 중" : "멈춤")
+                }
             }
             .padding(7).background(on ? Color.tinted : .clear, in: RoundedRectangle(cornerRadius: 12))
         }
@@ -159,40 +174,53 @@ struct ListScreen: View {
     let list: String?
     var wide = false
     @State private var query = ""
-    @State private var sort = TrackSort.list
+    /// 큰 제목이 위로 넘어가 보이지 않는다.
+    @State private var past = false
     @FocusState private var typing: Bool
 
     private var searching: Bool { nav.searching }
     private var all: [Track] { library.tracks(list) }
-    private var shown: [Track] {
-        guard searching else { return all }
-        return TrackList.sort(TrackList.search(all, query), by: sort, recent: sort == .recent ? library.data.order.reversed() : [])
-    }
+    private var shown: [Track] { searching ? TrackList.search(all, query) : all }
+    /// 손으로 짠 순서를 보고 있을 때만 끌어서 옮길 수 있다.
+    private var movable: Bool { list != nil && !searching && nav.picked == nil && library.data.sort(of: list) == .list }
 
     var body: some View {
         let tracks = shown
         VStack(spacing: 0) {
             top(tracks)
-            List {
-                if !wide && !searching && nav.picked == nil {
-                    header.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.page)
+            ScrollViewReader { reader in
+                List {
+                    if !searching && nav.picked == nil {
+                        VStack(spacing: 0) { if !wide { header }; tools }
+                            .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.page)
+                    }
+                    ForEach(tracks) { t in row(t, tracks) }
+                        .onMove(perform: movable ? move : nil)
+                    if tracks.isEmpty {
+                        Text(searching && !query.isEmpty ? "찾는 곡이 이 목록에 없습니다." : "아직 곡이 없습니다.")
+                            .font(.ui(15)).foregroundStyle(Color.sub).padding(.vertical, 20)
+                            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    }
                 }
-                ForEach(tracks) { t in row(t, tracks) }
-                    .onMove(perform: list != nil && !searching && nav.picked == nil ? move : nil)
-                if tracks.isEmpty {
-                    Text(searching && !query.isEmpty ? "찾는 곡이 이 목록에 없습니다." : "아직 곡이 없습니다.")
-                        .font(.ui(15)).foregroundStyle(Color.sub).padding(.vertical, 20)
-                        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                .listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1)
+                .contentMargins(.bottom, wide ? 20 : 120, for: .scrollContent)
+                .scrollDismissesKeyboard(.immediately)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 140 } action: { _, on in withAnimation(.easeOut(duration: 0.15)) { past = on } }
+                .closesBar(nav)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .task(id: nav.focus) {
+                    // 재생 화면을 줄였을 때 재생 중인 곡을 위쪽에 둔다. 막 만들어진 목록은 자리가 정해진 뒤에 한 번 더 맞춘다.
+                    guard let id = nav.focus, player.source.id == list else { return }
+                    reader.scrollTo(id, anchor: .top)
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard !Task.isCancelled else { return }
+                    reader.scrollTo(id, anchor: .top)
+                    nav.focus = nil
                 }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1)
-            .contentMargins(.bottom, wide ? 20 : 120, for: .scrollContent)
-            .scrollDismissesKeyboard(.immediately)
-            .closesBar(nav)
-            .ignoresSafeArea(.container, edges: .bottom)
         }
         .onChange(of: nav.picked == nil) { _, none in if none == false { typing = false } }
-        .onChange(of: searching) { _, on in if on { typing = true } else { query = ""; sort = .list } }
+        .onChange(of: searching) { _, on in if on { typing = true } else { query = "" } }
     }
 
     // MARK: 위쪽
@@ -210,7 +238,7 @@ struct ListScreen: View {
         } else if searching {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 4) {
-                    IconButton(symbol: "chevron.left", label: "검색 닫기") { nav.searching = false; query = ""; sort = .list }
+                    IconButton(symbol: "chevron.left", label: "검색 닫기") { nav.searching = false; query = "" }
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.sub)
                         TextField("제목이나 가수 검색", text: $query).focused($typing).submitLabel(.done).autocorrectionDisabled()
@@ -218,16 +246,7 @@ struct ListScreen: View {
                     .font(.ui(16)).padding(.horizontal, 16).frame(height: 48).background(Color.soft, in: Capsule())
                 }
                 .padding(.leading, -12)
-                LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: wide ? 4 : 2), spacing: 8) {
-                    ForEach(TrackSort.allCases, id: \.self) { s in
-                        Button { sort = s } label: {
-                            Text(s.rawValue).font(.ui(15, .bold)).frame(maxWidth: .infinity).frame(height: 44)
-                                .foregroundStyle(sort == s ? Color.light : .ink).background(sort == s ? Color.picked : .soft, in: Capsule())
-                        }
-                        .buttonStyle(Press()).accessibilityAddTraits(sort == s ? .isSelected : [])
-                    }
-                }
-                Text("‘\(library.name(list))’ \(tracks.count)곡 · 보이는 순서만 바뀝니다.").font(.ui(14)).foregroundStyle(Color.sub)
+                Text("‘\(library.name(list))’ \(tracks.count)곡").font(.ui(14)).foregroundStyle(Color.sub)
             }
             .padding(.horizontal, 20).padding(.vertical, 6)
         } else if wide {
@@ -242,7 +261,11 @@ struct ListScreen: View {
         } else {
             HStack {
                 IconButton(symbol: "chevron.left", label: "보관함으로") { nav.close() }.accessibilityIdentifier("back")
-                Spacer()
+                HStack(spacing: 7) {
+                    if player.track != nil && player.source.id == list { Image(systemName: player.playing ? "speaker.wave.2.fill" : "pause.fill").font(.ui(13, .bold)).foregroundStyle(Color.deepFill) }
+                    Text(library.name(list)).font(.ui(18, .bold)).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity).opacity(past ? 1 : 0).accessibilityHidden(!past)
                 more
             }
             .padding(.horizontal, 8).foregroundStyle(Color.light).background(Color.deep.ignoresSafeArea(edges: .top))
@@ -270,19 +293,38 @@ struct ListScreen: View {
                     IconButton(symbol: "plus", label: "곡 추가") { nav.sheet = .addSongs(list) }.background(Color.soft, in: Circle())
                 }
             }
-            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 6)
+            .padding(.horizontal, 20).padding(.top, 14)
         }
+    }
+
+    /// 순서 정렬과 여러 곡 선택
+    private var tools: some View {
+        HStack(spacing: 0) {
+            let s = library.data.sort(of: list)
+            tool(s.label, "arrow.up.arrow.down") { nav.sheet = .sort(list ?? "") }.accessibilityLabel("순서 정렬, \(s.label)")
+            Spacer()
+            tool("선택", "checkmark.circle") { nav.picked = [] }.accessibilityLabel("여러 곡 선택")
+        }
+        .padding(.horizontal, 20).padding(.top, 4)
+    }
+
+    private func tool(_ t: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) { Image(systemName: symbol).font(.ui(13, .semibold)); Text(t).font(.ui(14, .bold)) }
+                .foregroundStyle(Color.sub).frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(Press())
     }
 
     // MARK: 곡
 
     @ViewBuilder private func row(_ t: Track, _ tracks: [Track]) -> some View {
-        let on = nav.picked?.contains(t.id)
+        let on = nav.picked?.contains(t.id), state = on == nil ? player.state(t.id, in: list) : nil
         HStack(spacing: 10) {
             if let on {
                 Image(systemName: on ? "checkmark.square.fill" : "square").font(.ui(23)).foregroundStyle(on ? Color.accent : .sub).frame(width: 30).accessibilityHidden(true)
             }
-            TrackRow(track: t, now: player.queue.current == t.id) {
+            TrackRow(track: t, now: player.queue.current == t.id, state: state) {
                 if on == nil {
                     IconButton(symbol: "ellipsis", label: "\(t.title) 더보기", size: 17) { nav.sheet = .track(t.id, list: list) }
                         .foregroundStyle(Color.sub).padding(.trailing, -10)
@@ -293,11 +335,15 @@ struct ListScreen: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if let on { if on { nav.picked?.remove(t.id) } else { nav.picked?.insert(t.id) } }
-            else { typing = false; player.play(tracks.map(\.id), at: t.id, name: library.name(list)) }
+            else { typing = false; player.play(tracks.map(\.id), at: t.id, from: ListRef(id: list)) }
         }
         .accessibilityAddTraits(on == true ? [.isButton, .isSelected] : .isButton)
         .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden)
-        .listRowBackground(RoundedRectangle(cornerRadius: on == true ? 14 : 0).fill(on == true ? Color.tinted : .page).padding(.horizontal, on == true ? 10 : 0).padding(.vertical, on == true ? 1 : 0))
+        .listRowBackground(ZStack {
+            Color.page
+            if on == true { RoundedRectangle(cornerRadius: 14).fill(Color.tinted).padding(.horizontal, 10).padding(.vertical, 1) }
+            if state != nil { NowFrame().padding(.horizontal, 10).padding(.vertical, 1) }
+        })
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if on == nil {
                 if let list {
@@ -311,7 +357,7 @@ struct ListScreen: View {
         }
     }
 
-    private func play(_ tracks: [Track], _ shuffle: Bool) { player.play(tracks.map(\.id), name: library.name(list), shuffle: shuffle) }
+    private func play(_ tracks: [Track], _ shuffle: Bool) { player.play(tracks.map(\.id), from: ListRef(id: list), shuffle: shuffle) }
 
     private func remove(_ id: String, _ list: String) {
         let undo = library.undoable([list]) { $0.remove([id], from: list) }

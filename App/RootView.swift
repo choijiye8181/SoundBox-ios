@@ -18,7 +18,7 @@ struct RootView: View {
                 Pager(wide: wide, width: g.size.width + inset.leading + inset.trailing, left: inset.leading + (wide ? 96 : 0), right: inset.trailing)
                     .accessibilityHidden(nav.playerOpen || (nav.open != nil && !wide))
                 if let list = nav.open, !wide {
-                    ListScreen(list: list.id)
+                    ListScreen(list: list.id).id(list)
                         .background(Color.page.ignoresSafeArea())
                         .overlay(alignment: .leading) { backEdge(g.size.width) }
                         .offset(x: edge)

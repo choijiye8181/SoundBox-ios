@@ -273,11 +273,32 @@ struct MenuRow: View {
     }
 }
 
+/// 재생 중인 곡과 목록에 붙는 표시
+struct NowBadge: View {
+    let playing: Bool
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: playing ? "speaker.wave.2.fill" : "pause.fill").font(.ui(10, .bold))
+            Text(playing ? "재생 중" : "멈춤").font(.ui(12, .bold))
+        }
+        .lineLimit(1).fixedSize()
+        .foregroundStyle(Color.light).padding(.horizontal, 9).frame(height: 24).background(Color.action, in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+/// 재생 중인 곡을 둘러싸는 색 테두리
+struct NowFrame: View {
+    var body: some View { RoundedRectangle(cornerRadius: 14).fill(Color.tinted).strokeBorder(Color.accent, lineWidth: 2) }
+}
+
 /// 곡 한 줄
 struct TrackRow<Trailing: View>: View {
     let track: Track
     var cover: CGFloat = 52
     var now = false
+    /// 지금 보는 목록에서 재생 중인 곡이면 재생 중(true)이나 멈춤(false)
+    var state: Bool?
     @ViewBuilder let trailing: Trailing
     var body: some View {
         HStack(spacing: 12) {
@@ -287,7 +308,9 @@ struct TrackRow<Trailing: View>: View {
                 Text(track.detail).font(.ui(13)).foregroundStyle(Color.sub).lineLimit(1)
             }
             .accessibilityElement(children: .combine)
+            .accessibilityValue(state.map { $0 ? "재생 중" : "멈춤" } ?? "")
             Spacer(minLength: 0)
+            if let state { NowBadge(playing: state) }
             trailing
         }
         .contentShape(Rectangle())
