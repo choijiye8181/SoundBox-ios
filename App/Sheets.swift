@@ -731,6 +731,7 @@ private struct LyricsFind: View {
     }
 
     private func find() {
+        hideKeyboard()
         busy = true; problem = nil
         Task {
             do { hits = try await LyricsSearch.find(title: title, artist: artist, duration: library[id]?.duration ?? 0) }

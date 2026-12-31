@@ -51,6 +51,12 @@ final class AppModel {
     }
 
     func begin() async {
+        // 목록을 처음 열 때 아이콘을 저장소에서 읽느라 멈추지 않도록 미리 읽어 둔다.
+        Task.detached(priority: .utility) {
+            for s in ["ellipsis", "chevron.left", "play.fill", "pause.fill", "shuffle", "plus", "arrow.up.arrow.down", "checkmark.circle", "speaker.wave.2.fill", "chevron.down", "moon", "quote.bubble", "slider.horizontal.3", "square.and.pencil", "backward.end", "forward.end", "repeat", "xmark"] {
+                _ = UIImage(systemName: s)
+            }
+        }
         await library.adopt()
         downloads.start()
     }

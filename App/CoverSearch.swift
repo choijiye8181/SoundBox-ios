@@ -23,8 +23,9 @@ enum CoverSearch {
         do { return .success(try await body()) } catch { return .failure(error) }
     }
 
+    /// 애플의 한국 쪽 검색에는 음악이 없다. 미국 쪽은 한국어 제목으로도 한국 노래를 찾는다.
     static func apple(_ words: String) async throws -> [CoverHit] {
-        try CoverHits.apple(await get("https://itunes.apple.com/search", ["term": words, "country": "KR", "media": "music", "entity": "song", "limit": "40"]))
+        try CoverHits.apple(await get("https://itunes.apple.com/search", ["term": words, "country": "US", "media": "music", "entity": "song", "limit": "40"]))
     }
 
     static func deezer(_ words: String) async throws -> [CoverHit] {
@@ -127,6 +128,7 @@ struct CoverPage: View {
     }
 
     private func find() {
+        hideKeyboard()
         busy = true; problem = nil
         Task {
             do { hits = try await CoverSearch.find(title: title, artist: artist) }

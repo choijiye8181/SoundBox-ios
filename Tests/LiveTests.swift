@@ -25,13 +25,13 @@ final class LiveTests: XCTestCase {
 
     func testCoverSearch() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE"] == "1")
-        for words in ["Yesterday The Beatles", "밤편지 아이유"] {
+        for words in ["Yesterday The Beatles", "밤편지 아이유", "사건의 지평선 윤하", "벚꽃 엔딩"] {
             for (name, ask) in [("애플", CoverSearch.apple), ("디저", CoverSearch.deezer)] {
                 do {
                     let hits = try await ask(words)
                     var size = 0
                     if let h = hits.first { size = Covers.fit(try await CoverSearch.get(h.large)).flatMap(UIImage.init)?.cgImage?.width ?? 0 }
-                    print("LIVE 커버 \(name) \(words): \(hits.count)개, \(hits.first?.album ?? "-"), 크기 \(size)")
+                    print("LIVE 커버 \(name) \(words): \(hits.count)개, \(hits.first.map { $0.artist + " / " + $0.album } ?? "-"), 크기 \(size)")
                 } catch { print("LIVE 커버 \(name) \(words) 실패 \(Downloads.detail(error))") }
             }
         }

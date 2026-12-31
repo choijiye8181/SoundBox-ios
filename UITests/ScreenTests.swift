@@ -200,7 +200,9 @@ final class ScreenTests: XCTestCase {
         title.press(forDuration: 0.05, thenDragTo: title.withOffset(.init(dx: 0, dy: -140))); Thread.sleep(forTimeInterval: 1.2)
         need(app.staticTexts["now-list"].exists, "제목을 쓸어 올리면 지금 플레이리스트가 나와야 한다")
         need(row("유리창 너머").exists, "그 안에서도 재생 중인 곡이 보여야 한다"); shot("64-now-list")
-        button("첫눈 오는 골목, ").tap(); Thread.sleep(forTimeInterval: 0.8)
+        // 뒤에 깔린 목록에도 같은 곡이 있으므로 앞에 보이는 것을 누른다.
+        let next = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "첫눈 오는 골목, ")).allElementsBoundByIndex.first { $0.isHittable }
+        need(next != nil, "다음 곡이 보여야 한다"); next?.tap(); Thread.sleep(forTimeInterval: 0.8)
         need(row("첫눈 오는 골목").exists, "누른 곡으로 바뀌어야 한다"); close()
         title.press(forDuration: 0.05, thenDragTo: title.withOffset(.init(dx: 0, dy: 200))); Thread.sleep(forTimeInterval: 1)
         need(!app.buttons["play"].exists && app.buttons["back"].exists, "제목을 쓸어내리면 작아져야 한다")
@@ -269,8 +271,12 @@ final class ScreenTests: XCTestCase {
         need(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "옮긴 노랫말")).firstMatch.exists, "가사 아래에 번역이 보여야 한다")
         button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.6)
         button("번역만").tap(); close(); shot("84-lyrics-korean")
+        app.buttons["play"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft; Thread.sleep(forTimeInterval: 1.5)
-        button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.6); button("함께").tap(); close(); shot("85-lyrics-wide")
+        button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.6); button("함께").tap(); close(); Thread.sleep(forTimeInterval: 1); shot("85-lyrics-wide")
+        XCUIDevice.shared.orientation = .portrait; Thread.sleep(forTimeInterval: 2); shot("86-lyrics-tall")
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "옮긴 노랫말 9")).firstMatch
+        need(line.exists && cover.frame.insetBy(dx: 0, dy: 60).contains(line.frame), "돌린 뒤에도 지금 줄이 가운데쯤 있어야 한다. \(line.frame) / \(cover.frame)")
     }
 
     func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }

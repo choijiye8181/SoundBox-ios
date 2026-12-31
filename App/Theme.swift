@@ -320,6 +320,9 @@ struct TrackRow<Trailing: View>: View {
     }
 }
 
+/// 결과를 가리지 않게 키보드를 내린다.
+@MainActor func hideKeyboard() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+
 struct Field: View {
     let title: String
     @Binding var text: String

@@ -248,6 +248,7 @@ private struct LyricsView: View {
     let reach: Int
     @State private var held = false
     @State private var back: Task<Void, Never>?
+    private struct Shape: Equatable { let size: CGSize; let show: LyricsShow; let lyrics: Lyrics }
 
     var body: some View {
         let now = lyrics.index(at: Int(player.time * 1000) + 150)
@@ -287,6 +288,14 @@ private struct LyricsView: View {
                     withAnimation(.easeOut(duration: 0.35)) { reader.scrollTo(i, anchor: .center) }
                 }
                 .onAppear { if let now { reader.scrollTo(now, anchor: .center) } }
+                // 화면을 돌리거나 번역을 켜고 끄면 줄 높이가 바뀌므로 자리가 정해진 뒤 다시 가운데로 맞춘다.
+                .task(id: Shape(size: g.size, show: settings.lyricsShow, lyrics: lyrics)) {
+                    for wait in [50, 400] {
+                        try? await Task.sleep(for: .milliseconds(wait))
+                        guard !Task.isCancelled, !held, let i = lyrics.index(at: Int(player.time * 1000) + 150) else { return }
+                        reader.scrollTo(i, anchor: .center)
+                    }
+                }
             }
         }
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1), .init(color: .black, location: 0.92), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
