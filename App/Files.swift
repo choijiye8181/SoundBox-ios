@@ -15,6 +15,8 @@ enum Files {
     static var queue: URL { data.appending(path: "queue.json") }
     static var downloads: URL { data.appending(path: "downloads.json") }
     static func cover(_ id: String) -> URL { data.appending(path: "covers/\(id).jpg") }
+    /// 커버를 바꾸기 전의 원래 커버. 원래 커버가 없던 곡은 빈 파일이다.
+    static func firstCover(_ id: String) -> URL { data.appending(path: "covers/\(id).first.jpg") }
     static func video(_ id: String) -> URL { data.appending(path: "videos/\(id).mp4") }
     static func lyrics(_ id: String) -> URL { data.appending(path: "lyrics/\(id).json") }
     static func file(_ t: Track) -> URL { music.appending(path: t.file) }
@@ -59,6 +61,13 @@ extension Track {
     var detail: String { [artist, duration > 0 ? clock(Double(duration)) : ""].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
+/// 커버가 바뀐 횟수. 화면에 나와 있는 커버가 이 값을 보고 다시 읽는다.
+@MainActor @Observable
+final class CoverClock {
+    static let shared = CoverClock()
+    fileprivate(set) var count = 0
+}
+
 /// 커버를 보일 크기로 줄여 읽고 기억해 둔다.
 enum Covers {
     private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 300; return c }()
@@ -81,8 +90,43 @@ enum Covers {
         return image
     }
 
+    /// 받은 커버를 넣는다. 사용자가 바꾼 커버가 있으면 그것을 지키고 원래 커버 자리에만 넣는다.
     static func save(_ jpeg: Data, _ id: String) {
-        try? jpeg.write(to: Files.cover(id), options: .atomic)
+        try? jpeg.write(to: changed(id) ? Files.firstCover(id) : Files.cover(id), options: .atomic)
         cache.removeAllObjects()
+    }
+
+    // MARK: 커버 바꾸기
+
+    static func changed(_ id: String) -> Bool { FileManager.default.fileExists(atPath: Files.firstCover(id).path) }
+
+    @MainActor @discardableResult
+    static func replace(_ jpeg: Data, _ id: String) -> Bool {
+        do {
+            if !changed(id) { try ((try? Data(contentsOf: Files.cover(id))) ?? Data()).write(to: Files.firstCover(id), options: .atomic) }
+            try jpeg.write(to: Files.cover(id), options: .atomic)
+        } catch { return false }
+        refresh()
+        return true
+    }
+
+    @MainActor
+    static func restore(_ id: String) {
+        guard let first = try? Data(contentsOf: Files.firstCover(id)) else { return }
+        if first.isEmpty { try? FileManager.default.removeItem(at: Files.cover(id)) }
+        else { guard (try? first.write(to: Files.cover(id), options: .atomic)) != nil else { return } }
+        try? FileManager.default.removeItem(at: Files.firstCover(id))
+        refresh()
+    }
+
+    @MainActor private static func refresh() { cache.removeAllObjects(); CoverClock.shared.count += 1 }
+
+    /// 사진의 방향을 바로 세우고 알맞은 크기의 네모로 자른다.
+    static func fit(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1600] as CFDictionary) else { return nil }
+        return AudioSaver.square(image)
     }
 }

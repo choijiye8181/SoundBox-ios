@@ -92,6 +92,8 @@ struct Cover: View {
     var radius: CGFloat = 8
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
+    @State private var shown: String?
+    private struct Key: Equatable { let id: String?; let count: Int }
 
     var body: some View {
         let ready = image ?? id.flatMap { Covers.cached($0, size * scale) }
@@ -100,8 +102,9 @@ struct Cover: View {
             else { Color.tinted; Image(systemName: "music.note").font(.ui(size * 0.36)).foregroundStyle(Color.mid) }
         }
         .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: radius)).accessibilityHidden(true)
-        .task(id: id) {
-            image = nil
+        .task(id: Key(id: id, count: CoverClock.shared.count)) {
+            // 커버만 바뀐 때는 새 커버를 읽을 때까지 앞의 것을 그대로 둔다.
+            if shown != id { image = nil; shown = id }
             if let id { image = await Covers.load(id, size * scale) }
         }
     }

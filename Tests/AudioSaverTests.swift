@@ -149,4 +149,29 @@ final class AudioSaverTests: XCTestCase {
         XCTAssertEqual(Library.fixKorean("Beyoncé"), "Beyoncé")
         XCTAssertEqual(Library.fixKorean("한글"), "한글")
     }
+
+    /// 바꾼 커버는 다시 받아도 지켜지고, 원래 커버로 돌아갈 수 있다.
+    func testCoverChangeAndBack() throws {
+        let old = Files.root
+        Files.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: Files.root!); Files.root = old }
+        Files.prepare()
+        func picture(_ w: CGFloat, _ h: CGFloat, _ c: UIColor) -> Data {
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1
+            return UIGraphicsImageRenderer(size: .init(width: w, height: h), format: f).jpegData(withCompressionQuality: 0.9) { x in c.setFill(); x.fill(.init(x: 0, y: 0, width: w, height: h)) }
+        }
+        func now() -> Data? { try? Data(contentsOf: Files.cover("a")) }
+        let first = picture(200, 200, .red), mine = try XCTUnwrap(Covers.fit(picture(3000, 2000, .blue)))
+        let size = try XCTUnwrap(UIImage(data: mine)?.cgImage)
+        XCTAssertEqual(size.width, size.height); XCTAssertLessThanOrEqual(size.width, 1600); XCTAssertGreaterThan(size.width, 1000)
+        XCTAssertNil(Covers.fit(Data("그림 아님".utf8)))
+        Covers.save(first, "a"); XCTAssertFalse(Covers.changed("a"))
+        XCTAssertTrue(Covers.replace(mine, "a")); XCTAssertEqual(now(), mine)
+        let again = picture(200, 200, .green)
+        Covers.save(again, "a"); XCTAssertEqual(now(), mine, "다시 받아도 바꾼 커버가 남아야 한다")
+        Covers.restore("a"); XCTAssertEqual(now(), again); XCTAssertFalse(Covers.changed("a"))
+        // 커버가 없던 곡
+        XCTAssertTrue(Covers.replace(mine, "b")); Covers.restore("b")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Files.cover("b").path))
+    }
 }

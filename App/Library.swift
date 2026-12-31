@@ -88,7 +88,7 @@ final class Library {
     func delete(_ ids: Set<String>) {
         for id in ids {
             guard let t = data[id] else { continue }
-            for u in [Files.file(t), Files.cover(id), Files.lyrics(id), Files.video(id)] { try? FileManager.default.removeItem(at: u) }
+            for u in [Files.file(t), Files.cover(id), Files.firstCover(id), Files.lyrics(id), Files.video(id)] { try? FileManager.default.removeItem(at: u) }
             adjust[id] = nil; measured[id] = nil; lyrics[id] = nil
         }
         change { d in ids.forEach { d.remove($0) } }

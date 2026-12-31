@@ -162,7 +162,7 @@ enum AudioSaver {
 
     static func square(_ data: Data) -> Data? { UIImage(data: data)?.cgImage.flatMap(square) }
 
-    private static func square(_ image: CGImage) -> Data? {
+    static func square(_ image: CGImage) -> Data? {
         let side = min(image.width, image.height)
         let box = CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)
         return image.cropping(to: box).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.9) }

@@ -232,6 +232,28 @@ final class ScreenTests: XCTestCase {
         need(button("출퇴근, 2곡").exists, "다른 목록에서도 빠져야 한다")
     }
 
+    /// 커버를 찾아 바꾸고 되돌린다. 실제 검색이라 빌드 서버가 막히면 결과 없이 끝날 수 있어, 그때는 찾은 뒤의 것만 보지 않는다.
+    func testCover() {
+        start()
+        button("운동할 때").tap(); Thread.sleep(forTimeInterval: 0.6)
+        button("늦은 버스 더보기").tap(); Thread.sleep(forTimeInterval: 0.6); button("커버 바꾸기").tap(); Thread.sleep(forTimeInterval: 0.8)
+        need(button("사진에서 고르기").exists, "사진을 고를 수 있어야 한다"); need(!button("원래 커버로").exists, "아직 바꾸지 않은 곡이다")
+        shot("71-cover")
+        for (name, text) in [("제목", "Yesterday"), ("가수 (비워도 됩니다)", "The Beatles")] {
+            let f = app.textFields[name]
+            f.coordinate(withNormalizedOffset: .init(dx: 0.95, dy: 0.5)).tap()
+            f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + text)
+        }
+        button("앨범 커버 찾기").tap()
+        let hit = button("커버 쓰기, ")
+        guard hit.waitForExistence(timeout: 25) else { print("LIVE 커버 화면: 결과 없음"); shot("72-cover-none"); return }
+        Thread.sleep(forTimeInterval: 4); shot("72-cover-hits")
+        hit.tap()
+        need(app.staticTexts["커버를 바꿨습니다"].waitForExistence(timeout: 20), "커버가 바뀌어야 한다"); shot("73-cover-done")
+        button("늦은 버스 더보기").tap(); Thread.sleep(forTimeInterval: 0.6); button("커버 바꾸기").tap(); Thread.sleep(forTimeInterval: 0.8); shot("74-cover-again")
+        button("원래 커버로").tap(); Thread.sleep(forTimeInterval: 1); shot("75-cover-back")
+    }
+
     func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }
 
     private func pullPlayer() {

@@ -25,6 +25,7 @@ struct SheetView: View {
             case .lyricsEdit(let id): LyricsEdit(id: id)
             case .queue: QueuePage()
             case .edit(let id): EditTitle(id: id)
+            case .cover(let id): CoverPage(id: id)
             case .addSongs(let id): AddSongs(list: id)
             case .licenses: Licenses()
             }
@@ -40,7 +41,7 @@ private struct PageSheet: ViewModifier {
             .presentationDetents([.large]).presentationCornerRadius(28).presentationBackground(Color.page)
     }
 }
-private extension View { func pageSheet() -> some View { modifier(PageSheet()) } }
+extension View { func pageSheet() -> some View { modifier(PageSheet()) } }
 
 // MARK: 추가와 저장
 
@@ -184,6 +185,7 @@ private struct TrackMenu: View {
             if list != nil { MenuRow(symbol: "folder", title: "다른 목록으로 옮기기") { nav.sheet = .pick([id], from: list, move: true) } }
             else { MenuRow(symbol: "folder.badge.plus", title: "플레이리스트에 추가") { nav.sheet = .pick([id], from: nil, move: false) } }
             MenuRow(symbol: "pencil", title: "제목과 가수 고치기") { nav.sheet = .edit(id) }
+            MenuRow(symbol: "photo", title: "커버 바꾸기") { nav.sheet = .cover(id) }
             MenuRow(symbol: "music.note", title: "가사 수정") { library.loadLyrics(id); nav.sheet = .lyrics(id) }
             MenuRow(symbol: "slider.horizontal.3", title: "소리 맞추기", sub: player.queue.current == id ? "이 곡만 따로 조절할 수 있습니다" : "이 곡을 재생하면 따로 조절할 수 있습니다") { nav.sheet = .sound }
             // 파일 앱에서 넣은 음악은 받을 영상이 없다.
@@ -349,7 +351,7 @@ private struct AddSongs: View {
 }
 
 /// 취소와 저장이 있는 화면의 위쪽
-private struct PageTop: View {
+struct PageTop: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
     var left = "취소"
@@ -651,6 +653,7 @@ private struct LyricsMenu: View {
                     else { nav.after { nav.asking = .init(title: "유튜브 자막으로 바꿀까요?", message: "지금 가사는 사라집니다. 자막을 못 받으면 그대로 둡니다.", button: "바꾸기", done: fetch) } }
                 }
             }
+            if song { MenuRow(symbol: "photo", title: "커버 바꾸기", sub: "앨범 커버 찾기, 사진에서 고르기") { nav.sheet = .cover(id) } }
             if song { MenuRow(symbol: "ellipsis", title: "곡 메뉴", sub: "제목 고치기, 다른 목록으로 옮기기") { nav.sheet = .track(id, list: nil) } }
             if l != nil, !song {
                 MenuRow(symbol: "trash", title: "가사 지우기", bad: true) {
