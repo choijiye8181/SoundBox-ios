@@ -36,8 +36,12 @@ struct TranslatePage: View {
                     }
                     .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).controlSize(.large).tint(Color.action).accessibilityIdentifier("paste")
                     // 다른 앱에 다녀오면 시스템 버튼이 꺼진 모양으로 남으므로 돌아올 때마다 새로 그린다.
+                    // 복사한 글이 늦게 잡히는 때가 있어 잠시 뒤 한 번 더 그린다.
                     .id(returns)
-                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                        returns += 1
+                        Task { try? await Task.sleep(for: .milliseconds(600)); returns += 1 }
+                    }
                     if let message { Text(message).font(.ui(15, .bold)).foregroundStyle(bad ? Color.bad : .good).accessibilityIdentifier("translate-message") }
                     if t?.isLocal == false, lines.contains(where: { $0.ms >= 0 }) {
                         Pill(title: busy ? "찾는 중" : "유튜브 한국어 자막 찾기", symbol: "captions.bubble") { find() }.disabled(busy).padding(.top, 8)
