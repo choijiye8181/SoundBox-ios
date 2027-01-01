@@ -14,6 +14,7 @@ struct TranslatePage: View {
     @State private var bad = false
     @State private var busy = false
     @State private var clearing = false
+    @State private var returns = 0
 
     var body: some View {
         @Bindable var settings = settings
@@ -34,6 +35,9 @@ struct TranslatePage: View {
                         Task { @MainActor in paste(text) }
                     }
                     .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).controlSize(.large).tint(Color.action).accessibilityIdentifier("paste")
+                    // 다른 앱에 다녀오면 시스템 버튼이 꺼진 모양으로 남으므로 돌아올 때마다 새로 그린다.
+                    .id(returns)
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
                     if let message { Text(message).font(.ui(15, .bold)).foregroundStyle(bad ? Color.bad : .good).accessibilityIdentifier("translate-message") }
                     if t?.isLocal == false, lines.contains(where: { $0.ms >= 0 }) {
                         Pill(title: busy ? "찾는 중" : "유튜브 한국어 자막 찾기", symbol: "captions.bubble") { find() }.disabled(busy).padding(.top, 8)
