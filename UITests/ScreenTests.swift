@@ -279,6 +279,27 @@ final class ScreenTests: XCTestCase {
         need(line.exists && cover.frame.insetBy(dx: 0, dy: 60).contains(line.frame), "돌린 뒤에도 지금 줄이 가운데쯤 있어야 한다. \(line.frame) / \(cover.frame)")
     }
 
+    /// AI 앱에 다녀와도 붙여넣기 버튼이 켜진 모양이어야 한다.
+    func testPasteAfterLeaving() {
+        start()
+        button("옥상의 여름, ").tap(); Thread.sleep(forTimeInterval: 0.6); lift(0, -320)
+        button("편집").tap(); Thread.sleep(forTimeInterval: 0.6); button("번역 자막").tap(); Thread.sleep(forTimeInterval: 0.8)
+        button("번역 부탁 복사").tap(); Thread.sleep(forTimeInterval: 0.6); shot("87-paste-before")
+        let paste = app.descendants(matching: .any)["paste"].firstMatch
+        print("TEST 붙여넣기 나가기 전 \(paste.isEnabled)")
+        for (n, wait) in [4.0, 20.0].enumerated() {
+            XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 2)
+            UIPasteboard.general.string = (1...9).map { "\($0). \(n + 1)번 다녀온 \($0)번째 줄" }.joined(separator: "\n")
+            Thread.sleep(forTimeInterval: wait)
+            app.activate(); Thread.sleep(forTimeInterval: 2); shot("88-paste-back-\(n + 1)")
+            print("TEST 붙여넣기 \(n + 1)번 다녀온 뒤 \(paste.isEnabled)")
+            need(paste.isEnabled, "다녀온 뒤에도 붙여넣기 버튼이 켜져 있어야 한다")
+            paste.tap()
+            need(app.staticTexts["9줄에 번역을 모두 넣었습니다."].waitForExistence(timeout: 5), "다녀온 뒤 붙여넣기가 되어야 한다")
+            shot("89-pasted-\(n + 1)")
+        }
+    }
+
     func testRise() { start("-rise"); Thread.sleep(forTimeInterval: 4); shot("58-rising") }
 
     private func pullPlayer() {
