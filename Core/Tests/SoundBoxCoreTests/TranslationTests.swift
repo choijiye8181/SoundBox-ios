@@ -5,8 +5,8 @@ final class TranslationTests: XCTestCase {
     private let song: [LyricLine] = [.init(ms: 1000, text: "Hello"), .init(ms: 3000, text: ""), .init(ms: 5000, text: "안녕"), .init(ms: 8000, text: "Goodbye")]
 
     func testRequestNumbersOnlyFilledLines() {
-        let t = Translation.request(title: "인사", artist: "", lines: song)
-        XCTAssertTrue(t.hasSuffix("1. Hello\n2. 안녕\n3. Goodbye")); XCTAssertTrue(t.contains("‘인사’의 가사"))
+        let t = Translation.request(song)
+        XCTAssertTrue(t.hasSuffix("1. Hello\n2. 안녕\n3. Goodbye")); XCTAssertTrue(t.hasPrefix("- 한 줄씩 직역하지 말고, 전체의 이야기와"))
         // 번역하지 않고 그대로 붙여 넣으면 바뀐 줄이 없다.
         let r = Translation.apply(t, to: song)
         XCTAssertEqual(r.changed, 0); XCTAssertEqual(r.matched, 3); XCTAssertEqual(r.lines, song)

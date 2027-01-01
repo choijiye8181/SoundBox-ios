@@ -25,7 +25,7 @@ struct TranslatePage: View {
                     Segments(items: [(.original, "원문"), (.both, "함께"), (.korean, "번역만")], value: $settings.lyricsShow)
                     step("1. 부탁하는 글을 복사해 ChatGPT나 Claude 앱에 붙여 넣으세요")
                     Pill(title: "번역 부탁 복사", symbol: "doc.on.doc", kind: .main, height: 50) {
-                        UIPasteboard.general.string = Translation.request(title: t?.title ?? "", artist: t?.artist ?? "", lines: lines)
+                        UIPasteboard.general.string = Translation.request(lines)
                         say("복사했습니다. AI 앱에 붙여 넣고, 나온 답을 복사해 돌아오세요.")
                     }
                     step("2. AI가 준 답을 복사한 뒤 붙여넣기를 누르세요")

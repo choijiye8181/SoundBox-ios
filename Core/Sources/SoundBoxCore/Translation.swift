@@ -6,11 +6,10 @@ public enum Translation {
     /// 글이 있는 줄의 자리. 부탁하는 글의 번호는 이 순서다.
     private static func filled(_ lines: [LyricLine]) -> [Int] { lines.indices.filter { !clean(lines[$0].text).isEmpty } }
 
-    public static func request(title: String, artist: String, lines: [LyricLine]) -> String {
+    public static func request(_ lines: [LyricLine]) -> String {
         let body = filled(lines).enumerated().map { "\($0 + 1). \(clean(lines[$1].text))" }.joined(separator: "\n")
         return """
-        아래는 노래 ‘\(title)’\(artist.isEmpty ? "" : "(\(artist))")의 가사입니다. 한국어로 옮겨 주세요.
-        - 한 줄씩 직역하지 말고, 노래 전체의 이야기와 감정을 먼저 이해한 뒤 한국어 노랫말처럼 자연스럽게 옮겨 주세요.
+        - 한 줄씩 직역하지 말고, 전체의 이야기와 감정을 먼저 이해한 뒤 자연스럽게 옮겨 주세요.
         - 말투는 처음부터 끝까지 하나로 맞춰 주세요.
         - 줄 번호와 줄 수를 그대로 지켜 주세요. 줄을 합치거나 나누거나 빼지 마세요.
         - 이미 한국어인 줄은 그대로 적어 주세요.
